@@ -13,7 +13,7 @@
     <Nullable>enable</Nullable>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>click.ico</ApplicationIcon>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>Click por color</Product>
     <AssemblyTitle>Click por color</AssemblyTitle>
     <DebugType>none</DebugType>

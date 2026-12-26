@@ -25,6 +25,14 @@ namespace ClickPorColor.UI
                 UseVisualStyleBackColor = false
             };
             b.FlatAppearance.BorderColor = primary ? Accent : Border;
+            if (primary)
+            {
+                b.EnabledChanged += (s, e) =>
+                {
+                    b.BackColor = b.Enabled ? Accent : Back;
+                    b.FlatAppearance.BorderColor = b.Enabled ? Accent : Border;
+                };
+            }
             return b;
         }
 

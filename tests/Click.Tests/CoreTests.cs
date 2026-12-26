@@ -73,20 +73,31 @@ public class ColorMatchTests
 
 public class ClickPacerTests
 {
-    /// <summary>Simula lecturas cada 5 ms y devuelve los momentos en que hizo clic.</summary>
-    private static List<int> Run(ClickPacer pacer, int until, Func<int, bool> color, Func<int, bool>? allowed = null)
+    private const int Every = 5;
+
+    /// <summary>Simula lecturas cada 5 ms de dos zonas. Devuelve cuándo hizo clic y en cuál (1 o 2).</summary>
+    private static List<(int Time, int Zone)> Run(ClickPacer pacer, int until, Func<int, bool> zone1,
+        Func<int, bool>? zone2 = null, Func<int, bool>? allowed = null)
     {
-        var clicks = new List<int>();
-        for (int t = 0; t <= until; t += 5)
-            if (pacer.Step(t, color(t), allowed == null || allowed(t))) clicks.Add(t);
+        var priority = new ZonePriority(2);
+        var clicks = new List<(int, int)>();
+        for (int t = 0; t <= until; t += Every)
+        {
+            int zone = priority.Observe(new[] { zone1(t), zone2 != null && zone2(t) });
+            if (pacer.Step(t, zone, allowed == null || allowed(t))) clicks.Add((t, zone + 1));
+        }
         return clicks;
     }
+
+    private static IEnumerable<int> Times(List<(int Time, int Zone)> clicks) => clicks.Select(c => c.Time);
+
+    // ----- Una sola zona -----
 
     [Fact]
     public void Respeta_el_intervalo()
     {
         var clicks = Run(new ClickPacer { IntervalMs = 100 }, 1000, _ => true);
-        Assert.Equal(new[] { 5, 105, 205, 305, 405, 505, 605, 705, 805, 905 }, clicks);
+        Assert.Equal(new[] { 5, 105, 205, 305, 405, 505, 605, 705, 805, 905 }, Times(clicks));
     }
 
     [Fact]
@@ -99,7 +110,7 @@ public class ClickPacerTests
     [Fact]
     public void Se_para_en_cuanto_cambia_el_color_y_vuelve_cuando_regresa()
     {
-        var clicks = Run(new ClickPacer { IntervalMs = 50 }, 1000, t => t < 300 || t >= 700);
+        var clicks = Times(Run(new ClickPacer { IntervalMs = 50 }, 1000, t => t < 300 || t >= 700)).ToList();
         Assert.DoesNotContain(clicks, t => t >= 300 && t < 700);
         Assert.Contains(clicks, t => t < 300);
         Assert.Equal(705, clicks.First(t => t >= 700));
@@ -108,7 +119,7 @@ public class ClickPacerTests
     [Fact]
     public void Con_permiso_solo_hace_clic_mientras_se_mantiene_la_tecla()
     {
-        var clicks = Run(new ClickPacer { IntervalMs = 50 }, 1000, t => t < 600, t => t >= 200 && t < 800);
+        var clicks = Times(Run(new ClickPacer { IntervalMs = 50 }, 1000, t => t < 600, null, t => t >= 200 && t < 800)).ToList();
         Assert.Equal(200, clicks.First());
         Assert.All(clicks, t => Assert.InRange(t, 200, 599));
     }
@@ -117,15 +128,14 @@ public class ClickPacerTests
     public void Espera_antes_del_primer_clic()
     {
         var clicks = Run(new ClickPacer { IntervalMs = 100, InitialDelayMs = 300 }, 1000, _ => true);
-        Assert.Equal(305, clicks.First());
-        Assert.Equal(405, clicks[1]);
+        Assert.Equal(new[] { 305, 405 }, Times(clicks).Take(2));
     }
 
     [Fact]
     public void Respeta_el_limite_de_clics()
     {
         var pacer = new ClickPacer { IntervalMs = 10, MaxClicks = 7 };
-        Assert.Equal(7, Run(pacer, 5000, _ => true).Count);
+        Assert.Equal(7, Run(pacer, 5000, t => t < 40, _ => true).Count);
         Assert.True(pacer.LimitReached);
     }
 
@@ -133,11 +143,61 @@ public class ClickPacerTests
     public void Tras_un_bloqueo_no_recupera_clics_en_rafaga()
     {
         var pacer = new ClickPacer { IntervalMs = 100 };
-        pacer.Step(0, true, true);
-        Assert.True(pacer.Step(5, true, true));
-        Assert.True(pacer.Step(2000, true, true));
-        Assert.False(pacer.Step(2010, true, true));
-        Assert.False(pacer.Step(2049, true, true));
+        Assert.True(pacer.Step(5, 0, true));
+        Assert.True(pacer.Step(2000, 0, true));
+        Assert.False(pacer.Step(2010, 0, true));
+        Assert.False(pacer.Step(2049, 0, true));
+    }
+
+    // ----- Prioridad entre dos zonas -----
+
+    [Fact]
+    public void Con_las_dos_zonas_en_color_solo_pulsa_la_1()
+    {
+        var clicks = Run(new ClickPacer(), 1000, _ => true, _ => true);
+        Assert.Equal(10, clicks.Count);
+        Assert.All(clicks, c => Assert.Equal(1, c.Zone));
+    }
+
+    [Fact]
+    public void Si_solo_la_2_tiene_color_pulsa_la_2()
+    {
+        var clicks = Run(new ClickPacer(), 1000, _ => false, _ => true);
+        Assert.Equal(10, clicks.Count);
+        Assert.All(clicks, c => Assert.Equal(2, c.Zone));
+    }
+
+    [Fact]
+    public void Termina_la_1_sigue_con_la_2_y_vuelve_a_la_1_en_cuanto_recupera_el_color()
+    {
+        var clicks = Run(new ClickPacer { IntervalMs = 50 }, 1500, t => t < 500 || t >= 1000, _ => true);
+        Assert.All(clicks, c => Assert.Equal(c.Time >= 500 && c.Time < 1000 ? 2 : 1, c.Zone));
+        Assert.Equal(505, clicks.First(c => c.Zone == 2).Time);
+        Assert.Equal(1005, clicks.First(c => c.Time >= 1000).Time);
+    }
+
+    [Fact]
+    public void Un_parpadeo_de_la_1_no_cuela_un_clic_en_la_2()
+    {
+        var clicks = Run(new ClickPacer { IntervalMs = 10 }, 2000, t => t % 100 != 0, _ => true);
+        Assert.NotEmpty(clicks);
+        Assert.All(clicks, c => Assert.Equal(1, c.Zone));
+    }
+
+    [Fact]
+    public void Nunca_pulsa_la_2_mientras_la_1_tiene_color_ni_pulsa_una_zona_sin_color()
+    {
+        var random = new Random(1234);
+        bool[] one = new bool[20001], two = new bool[20001];
+        for (int t = 1; t < one.Length; t++)
+        {
+            one[t] = random.Next(40) == 0 ? !one[t - 1] : one[t - 1];
+            two[t] = random.Next(40) == 0 ? !two[t - 1] : two[t - 1];
+        }
+        var clicks = Run(new ClickPacer { IntervalMs = 10 }, 20000, t => one[t], t => two[t]);
+        Assert.Contains(clicks, c => c.Zone == 1);
+        Assert.Contains(clicks, c => c.Zone == 2);
+        Assert.All(clicks, c => Assert.True(c.Zone == 1 ? one[c.Time] : two[c.Time] && !one[c.Time]));
     }
 }
 
@@ -206,8 +266,8 @@ public class SettingsTests : IDisposable
     {
         var settings = AppSettings.Load(_path);
         settings.Current.Colors.Add("#FFD700");
-        settings.Current.ZoneX = -1200;
-        settings.Current.Window = new WindowRef { Process = "juego", Title = "Ñandú & <co>" };
+        settings.Current.Zone2.X = -1200;
+        settings.Current.Zone2.Window = new WindowRef { Process = "juego", Title = "Ñandú & <co>" };
         settings.Profiles.Add(settings.Current.Copy("Otro"));
         settings.Profiles[1].Colors.Add("#00FF00");
         settings.CurrentProfile = "Otro";
@@ -219,8 +279,8 @@ public class SettingsTests : IDisposable
         Assert.Equal("Otro", loaded.Current.Name);
         Assert.Equal(new[] { "#FFD700" }, loaded.Profiles[0].Colors);
         Assert.Equal(new[] { "#FFD700", "#00FF00" }, loaded.Profiles[1].Colors);
-        Assert.Equal(-1200, loaded.Current.ZoneX);
-        Assert.Equal("Ñandú & <co>", loaded.Current.Window!.Title);
+        Assert.Equal(-1200, loaded.Current.Zone2.X);
+        Assert.Equal("Ñandú & <co>", loaded.Current.Zone2.Window!.Title);
     }
 
     [Fact]
@@ -230,6 +290,29 @@ public class SettingsTests : IDisposable
         File.WriteAllText(_path, "esto no es xml");
         Assert.Single(AppSettings.Load(_path).Profiles);
         Assert.True(File.Exists(_path + ".dañado"));
+    }
+
+    [Fact]
+    public void Un_perfil_de_la_version_1_0_pasa_a_ser_la_zona_1()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        File.WriteAllText(_path, @"<?xml version=""1.0""?><AppSettings><Profiles><Profile><Name>Viejo</Name>
+            <ZoneX>50</ZoneX><ZoneY>115</ZoneY><ZoneWidth>108</ZoneWidth><ZoneHeight>40</ZoneHeight>
+            <Window><Process>diana</Process><ClassName>W</ClassName><Title>Diana</Title><X>20</X><Y>60</Y></Window>
+            <FollowWindow>true</FollowWindow><Colors><string>#FFD700</string></Colors>
+            <Target>FixedPoint</Target><HasPoint>true</HasPoint><PointX>140</PointX><PointY>240</PointY>
+            </Profile></Profiles><CurrentProfile>Viejo</CurrentProfile></AppSettings>");
+
+        AppSettings.Load(_path).Save(_path);
+        Assert.DoesNotContain("<ZoneX>", File.ReadAllText(_path));
+
+        Profile p = AppSettings.Load(_path).Current;
+        ZoneArea z = p.Zone1;
+        Assert.Equal((50, 115, 108, 40), (z.X, z.Y, z.Width, z.Height));
+        Assert.Equal((true, 140, 240), (z.HasPoint, z.PointX, z.PointY));
+        Assert.Equal("Diana", z.Window!.Title);
+        Assert.True(p.FollowWindow);
+        Assert.False(p.Zone2.Exists);
     }
 
     [Fact]

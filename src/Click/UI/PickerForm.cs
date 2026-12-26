@@ -19,6 +19,7 @@ namespace ClickPorColor.UI
         private static readonly Size LoupeSize = new Size(LoupeCells * LoupeCellSize + 2, LoupeCells * LoupeCellSize + 26);
 
         private readonly PickMode _mode;
+        private readonly int _zoneNumber;
         private readonly Rectangle _desktop;
         private readonly Bitmap _screen;
         private readonly Bitmap? _dark;
@@ -30,9 +31,10 @@ namespace ClickPorColor.UI
         public Point PickedPoint { get; private set; }
         public int PickedColor { get; private set; }
 
-        public PickerForm(PickMode mode)
+        public PickerForm(PickMode mode, int zoneNumber)
         {
             _mode = mode;
+            _zoneNumber = zoneNumber;
             _desktop = SystemInformation.VirtualScreen;
             _screen = new Bitmap(_desktop.Width, _desktop.Height, PixelFormat.Format32bppRgb);
             using (Graphics g = Graphics.FromImage(_screen))
@@ -156,9 +158,9 @@ namespace ClickPorColor.UI
         }
 
         private string Hint =>
-            _mode == PickMode.Zone ? "Arrastra para marcar la zona que hay que vigilar  ·  Esc: cancelar"
+            _mode == PickMode.Zone ? "Arrastra para marcar la zona " + _zoneNumber + "  ·  Esc: cancelar"
             : _mode == PickMode.Color ? "Haz clic sobre el color que activa los clics  ·  Esc: cancelar"
-            : "Haz clic donde el programa tiene que pulsar  ·  Esc: cancelar";
+            : "Haz clic donde hay que pulsar para la zona " + _zoneNumber + "  ·  Esc: cancelar";
 
         protected override void OnPaint(PaintEventArgs e)
         {

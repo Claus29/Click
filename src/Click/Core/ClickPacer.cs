@@ -4,13 +4,10 @@ namespace ClickPorColor.Core
 {
     /// <summary>
     /// Decide en qué momento toca hacer clic. No sabe nada de pantallas ni de ratones:
-    /// recibe la hora y lo que se acaba de leer.
+    /// recibe la hora y la zona que toca pulsar.
     /// </summary>
     public sealed class ClickPacer
     {
-        /// <summary>Lecturas seguidas con el color antes de darlo por bueno.</summary>
-        public const int Confirmations = 2;
-
         public int IntervalMs { get; set; } = 100;
         public int InitialDelayMs { get; set; }
 
@@ -18,41 +15,24 @@ namespace ClickPorColor.Core
         public int MaxClicks { get; set; }
 
         public int Clicks { get; private set; }
-        public bool ColorConfirmed => _streak >= Confirmations;
         public bool LimitReached => MaxClicks > 0 && Clicks >= MaxClicks;
 
-        private int _streak;
-        private bool _armed;
+        private int _zone = ZonePriority.None;
         private double _next;
 
         /// <summary>
         /// Se llama después de cada lectura. Devuelve true si hay que hacer clic ahora mismo.
-        /// Una sola lectura sin el color basta para parar.
+        /// Al cambiar de zona se empieza de nuevo, con su espera inicial.
         /// </summary>
-        public bool Step(double nowMs, bool colorPresent, bool allowed)
+        public bool Step(double nowMs, int zone, bool allowed)
         {
-            if (!colorPresent)
+            if (!allowed) zone = ZonePriority.None;
+            if (zone != _zone)
             {
-                _streak = 0;
-                _armed = false;
-                return false;
-            }
-
-            if (_streak < Confirmations) _streak++;
-
-            if (!ColorConfirmed || !allowed)
-            {
-                _armed = false;
-                return false;
-            }
-
-            if (!_armed)
-            {
-                _armed = true;
+                _zone = zone;
                 _next = nowMs + InitialDelayMs;
             }
-
-            if (LimitReached || nowMs < _next) return false;
+            if (zone == ZonePriority.None || LimitReached || nowMs < _next) return false;
 
             Clicks++;
             // Mantiene el ritmo medio, pero sin ráfagas para recuperar un retraso.
@@ -61,6 +41,7 @@ namespace ClickPorColor.Core
         }
 
         /// <summary>Milisegundos hasta el próximo clic previsto, o null si no hay ninguno.</summary>
-        public double? TimeToNext(double nowMs) => _armed && !LimitReached ? Math.Max(0, _next - nowMs) : (double?)null;
+        public double? TimeToNext(double nowMs) =>
+            _zone != ZonePriority.None && !LimitReached ? Math.Max(0, _next - nowMs) : (double?)null;
     }
 }

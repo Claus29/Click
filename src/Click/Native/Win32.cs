@@ -52,11 +52,30 @@ namespace ClickPorColor.Native
             public IntPtr Device, WParam;
         }
 
-        /// <summary>RAWINPUT cuando el dispositivo es un ratón.</summary>
         [StructLayout(LayoutKind.Sequential)]
-        public struct RAWINPUTMOUSE
+        public struct RAWINPUT
         {
             public RAWINPUTHEADER Header;
+            public RAWINPUTDATA Data;
+        }
+
+        [StructLayout(LayoutKind.Explicit)]
+        public struct RAWINPUTDATA
+        {
+            [FieldOffset(0)] public RAWMOUSE Mouse;
+            [FieldOffset(0)] public RAWKEYBOARD Keyboard;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWKEYBOARD
+        {
+            public ushort MakeCode, Flags, Reserved, VKey;
+            public uint Message, ExtraInformation;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWMOUSE
+        {
             public ushort Flags, Padding, ButtonFlags, ButtonData;
             public uint RawButtons;
             public int LastX, LastY;
@@ -65,12 +84,13 @@ namespace ClickPorColor.Native
 
         public const int WM_INPUT = 0x00FF;
         public const uint RIDEV_INPUTSINK = 0x100;
+        public const int RIM_TYPEMOUSE = 0, RIM_TYPEKEYBOARD = 1;
         public const uint RID_INPUT = 0x10000003;
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, int size);
         [DllImport("user32.dll", SetLastError = true)]
-        public static extern int GetRawInputData(IntPtr handle, uint command, out RAWINPUTMOUSE data, ref int size, int headerSize);
+        public static extern int GetRawInputData(IntPtr handle, uint command, out RAWINPUT data, ref int size, int headerSize);
 
         public const uint MOUSEEVENTF_LEFTDOWN = 0x02, MOUSEEVENTF_LEFTUP = 0x04;
         public const uint MOUSEEVENTF_RIGHTDOWN = 0x08, MOUSEEVENTF_RIGHTUP = 0x10;

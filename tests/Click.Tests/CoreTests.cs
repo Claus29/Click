@@ -450,7 +450,7 @@ public class SettingsTests : IDisposable
         Assert.True(p.FollowWindow);
         Assert.False(p.Zone2.Exists);
         Assert.True(p.ReturnMouse);
-        Assert.Equal(500, p.StillMs);
+        Assert.Equal((500, 4000), (p.StillMs, p.KeyboardStillMs));
     }
 
     [Fact]

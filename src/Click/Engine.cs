@@ -9,18 +9,19 @@ using ClickPorColor.Native;
 
 namespace ClickPorColor
 {
-    internal enum EngineState { Stopped, Waiting, WaitingKey, WaitingMouse, Clicking }
+    internal enum EngineState { Stopped, Waiting, WaitingKey, WaitingMouse, WaitingKeyboard, Clicking }
 
     /// <summary>Copia de la configuración que usa el motor. No cambia una vez creada.</summary>
     internal sealed class EngineConfig
     {
         public readonly Profile Profile;
         public readonly int[] Colors;
-        public readonly int StopKey;
+        public readonly int ToggleKey, StopKey;
 
-        public EngineConfig(Profile profile, int stopKey)
+        public EngineConfig(Profile profile, int toggleKey, int stopKey)
         {
             Profile = profile.Copy(profile.Name);
+            ToggleKey = toggleKey;
             StopKey = stopKey;
             Colors = Profile.Colors.Select(c =>
             {
@@ -67,7 +68,7 @@ namespace ClickPorColor
         private const int ZoneCount = 2;
 
         private readonly Thread _thread;
-        private readonly MouseListener _listener = new MouseListener();
+        private readonly InputListener _listener = new InputListener();
         private readonly AutoResetEvent _wake = new AutoResetEvent(false);
         private readonly object _lock = new object();
         private volatile EngineConfig _config;
@@ -83,6 +84,7 @@ namespace ClickPorColor
         public Engine(EngineConfig config)
         {
             _config = config;
+            Configure(config);
             _thread = new Thread(Loop) { IsBackground = true, Name = "Vigilante", Priority = ThreadPriority.AboveNormal };
             _thread.Start();
         }
@@ -92,7 +94,12 @@ namespace ClickPorColor
         /// <summary>Por qué se paró la última vez, si no fue con el botón.</summary>
         public string? StopReason => _stopReason;
 
-        public void Configure(EngineConfig config) => _config = config;
+        public void Configure(EngineConfig config)
+        {
+            _config = config;
+            int permission = config.Profile.Mode == ClickMode.HoldKey ? config.Profile.HoldKey : config.StopKey;
+            _listener.IgnoreKeys(config.ToggleKey, config.StopKey, permission);
+        }
 
         public void Start()
         {
@@ -163,7 +170,7 @@ namespace ClickPorColor
             _hand.Observe(cursor, buttonHeld, clock.Elapsed.TotalMilliseconds);
             if (running && hand != cursor) Mouse.MoveTo(hand); // no llegó a volver después del último clic
 
-            bool handBusy = false;
+            bool handBusy = false, typing = false;
             if (running)
             {
                 pacer.IntervalMs = profile.IntervalMs;
@@ -183,10 +190,12 @@ namespace ClickPorColor
                     // Mientras el usuario esté usando el ratón, no se le quita de las manos.
                     handBusy = moveTo != null &&
                         (_hand.StillMs(clock.Elapsed.TotalMilliseconds) < profile.StillMs || profile.ReturnMouse && buttonHeld);
+                    // Un clic cambiaría de ventana y lo que está escribiendo iría a parar allí.
+                    typing = _listener.KeyboardIdleMs < profile.KeyboardStillMs;
                 }
 
                 // Las zonas se acaban de leer: el clic nunca usa un color antiguo.
-                if (pacer.Step(clock.Elapsed.TotalMilliseconds, active, keyOk && !blocked, handBusy) && _running)
+                if (pacer.Step(clock.Elapsed.TotalMilliseconds, active, keyOk && !blocked, handBusy || typing) && _running)
                 {
                     int hold = Math.Min(15, profile.IntervalMs / 3);
                     Point origin = _hand.Position(Mouse.Position);
@@ -198,7 +207,8 @@ namespace ClickPorColor
                 }
 
                 status.State = active == ZonePriority.None || blocked ? EngineState.Waiting
-                    : !keyOk ? EngineState.WaitingKey : handBusy ? EngineState.WaitingMouse : EngineState.Clicking;
+                    : !keyOk ? EngineState.WaitingKey : typing ? EngineState.WaitingKeyboard
+                    : handBusy ? EngineState.WaitingMouse : EngineState.Clicking;
                 if (pacer.LimitReached) Stop("Se alcanzó el límite de " + pacer.MaxClicks + " clics.");
             }
 
@@ -211,7 +221,7 @@ namespace ClickPorColor
             _status = status;
 
             if (!_running) return IdlePollMs;
-            if (handBusy) return RunningPollMs;
+            if (handBusy || typing) return RunningPollMs;
             return Math.Min(RunningPollMs, pacer.TimeToNext(clock.Elapsed.TotalMilliseconds) ?? RunningPollMs);
         }
 

@@ -71,7 +71,7 @@ namespace ClickPorColor.Native
         {
             var input = new Win32.INPUT { type = 0 };
             input.mi.dwFlags = flags;
-            input.mi.dwExtraInfo = new IntPtr(MouseListener.OwnClicks);
+            input.mi.dwExtraInfo = new IntPtr(InputListener.OwnClicks);
             return Win32.SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Win32.INPUT))) == 1;
         }
     }

@@ -13,7 +13,8 @@ Como no lleva firma digital, la primera vez Windows puede avisar: **Más informa
 3. **Punto 1** y **Punto 2**: haz clic donde el programa tiene que pulsar para cada zona.
    Después de cada clic el ratón vuelve a donde lo tenías; se puede desactivar.
    Mientras muevas el ratón o tengas un botón pulsado, Click espera: actúa cuando lleva medio segundo quieto.
-   Ese tiempo se cambia en «Esperar a que el ratón lleve quieto» (0 = no esperar).
+   Si tocas el teclado, espera a que lleves 4 segundos sin escribir (solo mira cuándo, no qué tecla).
+   Los dos tiempos se cambian en «Esperar sin tocar ratón… teclado» (0 = no esperar).
 4. Pon cada cuántos milisegundos quieres un clic (1000 = uno por segundo).
 5. Pulsa **Iniciar** o **F6**.
 

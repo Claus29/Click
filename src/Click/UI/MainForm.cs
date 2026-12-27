@@ -61,7 +61,7 @@ namespace ClickPorColor.UI
 
         private readonly CheckBox _returnMouse = new CheckBox { Text = "Devolver el ratón a su sitio después de cada clic", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
 
-        private readonly NumericUpDown _still = Number(0, Limits.MaxStill);
+        private readonly NumericUpDown _still = Number(0, Limits.MaxStill), _keyboardStill = Number(0, Limits.MaxStill);
 
         // Ritmo
         private readonly NumericUpDown _interval = Number(Limits.MinInterval, Limits.MaxInterval);
@@ -83,7 +83,7 @@ namespace ClickPorColor.UI
         {
             _settingsPath = settingsPath;
             _settings = AppSettings.Load(settingsPath);
-            _engine = new Engine(new EngineConfig(Current, _settings.StopKey));
+            _engine = new Engine(new EngineConfig(Current, _settings.ToggleKey, _settings.StopKey));
 
             BuildLayout();
             WireEvents();
@@ -104,7 +104,7 @@ namespace ClickPorColor.UI
 
         private static NumericUpDown Number(int min, int max) => new NumericUpDown
         {
-            Minimum = min, Maximum = max, Width = max > 1000 ? 84 : 58, Margin = new Padding(0, 3, 4, 3),
+            Minimum = min, Maximum = max, Width = max > Limits.MaxStill ? 84 : max > 1000 ? 62 : 58, Margin = new Padding(0, 3, 4, 3),
             TextAlign = HorizontalAlignment.Right
         };
 
@@ -180,7 +180,7 @@ namespace ClickPorColor.UI
             Control click = Theme.Section("3. Dónde y cómo hace clic",
                 _targetPoint, Theme.Row(_pickPoint[0], _pointText[0], _pickPoint[1], _pointText[1]), Theme.Row(_targetCenter, _targetCursor),
                 Theme.Row(Theme.Label("Botón"), _button, Theme.Label("Clic"), _double), _returnMouse,
-                Theme.Row(Theme.Label("Esperar a que el ratón lleve quieto"), _still, Theme.Label("ms")));
+                Theme.Row(Theme.Label("Esperar sin tocar ratón"), _still, Theme.Label("ms, teclado"), _keyboardStill, Theme.Label("ms")));
             Control pace = Theme.Section("4. Ritmo",
                 Theme.Row(Theme.Label("Un clic cada"), _interval, Theme.Label("ms"), _rateText),
                 Theme.Row(Theme.Label("Esperar antes del primero"), _delay, Theme.Label("ms")),
@@ -267,7 +267,7 @@ namespace ClickPorColor.UI
 
             foreach (RadioButton radio in new[] { _targetPoint, _targetCenter, _targetCursor, _automatic, _holdMode })
                 radio.CheckedChanged += (s, e) => { if (((RadioButton)s!).Checked) ReadControls(); };
-            foreach (NumericUpDown number in new[] { _tolerance, _minPercent, _interval, _delay, _maxClicks, _still })
+            foreach (NumericUpDown number in new[] { _tolerance, _minPercent, _interval, _delay, _maxClicks, _still, _keyboardStill })
                 number.ValueChanged += (s, e) => ReadControls();
             _returnMouse.CheckedChanged += (s, e) => ReadControls();
             foreach (ComboBox combo in new[] { _button, _double, _holdKey, _toggleKey, _stopKey })
@@ -302,6 +302,7 @@ namespace ClickPorColor.UI
             _double.SelectedIndex = p.DoubleClick ? 1 : 0;
             _returnMouse.Checked = p.ReturnMouse;
             _still.Value = p.StillMs;
+            _keyboardStill.Value = p.KeyboardStillMs;
             _interval.Value = p.IntervalMs;
             _delay.Value = p.InitialDelayMs;
             _maxClicks.Value = p.MaxClicks;
@@ -326,6 +327,7 @@ namespace ClickPorColor.UI
             p.DoubleClick = _double.SelectedIndex == 1;
             p.ReturnMouse = _returnMouse.Checked;
             p.StillMs = (int)_still.Value;
+            p.KeyboardStillMs = (int)_keyboardStill.Value;
             p.IntervalMs = (int)_interval.Value;
             p.InitialDelayMs = (int)_delay.Value;
             p.MaxClicks = (int)_maxClicks.Value;
@@ -344,7 +346,7 @@ namespace ClickPorColor.UI
         private void Apply()
         {
             Profile p = Current;
-            _engine.Configure(new EngineConfig(p, _settings.StopKey));
+            _engine.Configure(new EngineConfig(p, _settings.ToggleKey, _settings.StopKey));
             SaveSoon();
 
             ZoneArea[] zones = p.Zones;
@@ -699,6 +701,11 @@ namespace ClickPorColor.UI
                     color = Theme.Accent;
                     title = "Esperando la tecla";
                     detail = "Color en la zona " + (status.ActiveZone + 1) + ": mantén pulsada " + KeyChoice.NameOf(p.HoldKey) + ".";
+                    break;
+                case EngineState.WaitingKeyboard:
+                    color = Theme.Accent;
+                    title = "Esperando a que dejes el teclado";
+                    detail = "Color en la zona " + (status.ActiveZone + 1) + ". Hará clic cuando lleves " + (p.KeyboardStillMs / 1000.0).ToString("0.###") + " s sin tocarlo.";
                     break;
                 case EngineState.WaitingMouse:
                     color = Theme.Accent;

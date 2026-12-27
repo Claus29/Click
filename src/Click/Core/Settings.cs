@@ -62,6 +62,8 @@ namespace ClickPorColor.Core
         public bool ReturnMouse = true;
         /// <summary>Tiempo que el usuario debe llevar sin tocar el ratón antes de moverlo. 0 = no esperar.</summary>
         public int StillMs = 500;
+        /// <summary>Tiempo que el usuario debe llevar sin tocar el teclado antes de un clic. 0 = no esperar.</summary>
+        public int KeyboardStillMs = 4000;
 
         public ClickMode Mode = ClickMode.Automatic;
         public int HoldKey = DefaultKeys.F7;
@@ -114,6 +116,7 @@ namespace ClickPorColor.Core
             IntervalMs = Clamp(IntervalMs, Limits.MinInterval, Limits.MaxInterval);
             InitialDelayMs = Clamp(InitialDelayMs, 0, Limits.MaxInterval);
             StillMs = Clamp(StillMs, 0, Limits.MaxStill);
+            KeyboardStillMs = Clamp(KeyboardStillMs, 0, Limits.MaxStill);
             MaxClicks = Clamp(MaxClicks, 0, Limits.MaxClicks);
             Colors = Colors.Where(c => ColorMatch.TryParse(c, out _)).Distinct().ToList();
         }

@@ -52,6 +52,8 @@ namespace ClickPorColor.UI
         private readonly ComboBox _button = Choice(100, "Izquierdo", "Derecho");
         private readonly ComboBox _double = Choice(90, "Simple", "Doble");
 
+        private readonly CheckBox _returnMouse = new CheckBox { Text = "Devolver el ratón a su sitio después de cada clic", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
+
         // Ritmo
         private readonly NumericUpDown _interval = Number(Limits.MinInterval, Limits.MaxInterval);
         private readonly NumericUpDown _delay = Number(0, Limits.MaxInterval);
@@ -150,7 +152,7 @@ namespace ClickPorColor.UI
                 Theme.Row(Theme.Label("Tolerancia"), _tolerance, Theme.Label("%     Mínimo de la zona"), _minPercent, Theme.Label("%")));
             Control click = Theme.Section("3. Dónde y cómo hace clic",
                 _targetPoint, Theme.Row(_pickPoint[0], _pointText[0], _pickPoint[1], _pointText[1]), _targetCenter, _targetCursor,
-                Theme.Row(Theme.Label("Botón"), _button, Theme.Label("Clic"), _double));
+                Theme.Row(Theme.Label("Botón"), _button, Theme.Label("Clic"), _double), _returnMouse);
             Control pace = Theme.Section("4. Ritmo",
                 Theme.Row(Theme.Label("Un clic cada"), _interval, Theme.Label("ms"), _rateText),
                 Theme.Row(Theme.Label("Esperar antes del primero"), _delay, Theme.Label("ms")),
@@ -233,6 +235,7 @@ namespace ClickPorColor.UI
                 radio.CheckedChanged += (s, e) => { if (((RadioButton)s!).Checked) ReadControls(); };
             foreach (NumericUpDown number in new[] { _tolerance, _minPercent, _interval, _delay, _maxClicks })
                 number.ValueChanged += (s, e) => ReadControls();
+            _returnMouse.CheckedChanged += (s, e) => ReadControls();
             foreach (ComboBox combo in new[] { _button, _double, _holdKey, _toggleKey, _stopKey })
                 combo.SelectedIndexChanged += (s, e) => ReadControls();
 
@@ -263,6 +266,7 @@ namespace ClickPorColor.UI
             _targetCursor.Checked = p.Target == ClickTarget.Cursor;
             _button.SelectedIndex = (int)p.Button;
             _double.SelectedIndex = p.DoubleClick ? 1 : 0;
+            _returnMouse.Checked = p.ReturnMouse;
             _interval.Value = p.IntervalMs;
             _delay.Value = p.InitialDelayMs;
             _maxClicks.Value = p.MaxClicks;
@@ -285,6 +289,7 @@ namespace ClickPorColor.UI
             p.Target = _targetPoint.Checked ? ClickTarget.FixedPoint : _targetCenter.Checked ? ClickTarget.ZoneCenter : ClickTarget.Cursor;
             p.Button = (ClickButton)_button.SelectedIndex;
             p.DoubleClick = _double.SelectedIndex == 1;
+            p.ReturnMouse = _returnMouse.Checked;
             p.IntervalMs = (int)_interval.Value;
             p.InitialDelayMs = (int)_delay.Value;
             p.MaxClicks = (int)_maxClicks.Value;
@@ -314,6 +319,7 @@ namespace ClickPorColor.UI
                 _pickPoint[i].Enabled = p.Target == ClickTarget.FixedPoint && zones[i].Exists;
             }
             _follow.Enabled = zones.Any(z => z.Window != null);
+            _returnMouse.Enabled = p.Target != ClickTarget.Cursor;
             _holdKey.Enabled = p.Mode == ClickMode.HoldKey;
             double perSecond = 1000.0 / p.IntervalMs;
             _rateText.Text = perSecond >= 1 ? "≈ " + perSecond.ToString("0.#") + " por segundo"

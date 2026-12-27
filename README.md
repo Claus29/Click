@@ -11,6 +11,7 @@ Como no lleva firma digital, la primera vez Windows puede avisar: **Más informa
 1. **Elegir zona 1**: arrastra un recuadro sobre lo que quieres vigilar. **Elegir zona 2** es opcional.
 2. **Cuentagotas**: espera a que aparezca el color (por ejemplo, el amarillo), pulsa el botón y haz clic sobre él.
 3. **Punto 1** y **Punto 2**: haz clic donde el programa tiene que pulsar para cada zona.
+   Después de cada clic el ratón vuelve a donde lo tenías; se puede desactivar.
 4. Pon cada cuántos milisegundos quieres un clic (1000 = uno por segundo).
 5. Pulsa **Iniciar** o **F6**.
 
@@ -44,6 +45,8 @@ Las teclas se pueden cambiar. Los ajustes se guardan solos, por perfiles, en `%A
 - **No detecta el color**: mira «Color detectado». Si se queda cerca del mínimo, sube la tolerancia,
   baja el mínimo o elige una zona más ajustada.
 - **Se para al poner el ratón encima**: el botón cambia de tono. Añade también ese segundo color.
+- **El programa no reacciona a los clics**: algunos miran dónde está el ratón un poco después del clic.
+  Desactiva «Devolver el ratón a su sitio después de cada clic».
 - **La ventana se mueve**: activa «Cada zona sigue a la ventana de su programa». Sigue la posición, no los cambios de tamaño.
 - **No hace clic en un programa abierto como administrador**: abre Click también como administrador.
 - **La zona sale en negro**: algunos juegos a pantalla completa no se dejan leer. Ponlos en ventana o en ventana sin bordes.

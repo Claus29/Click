@@ -201,6 +201,22 @@ public class ClickPacerTests
     }
 }
 
+public class CursorReturnTests
+{
+    private static readonly Point Origin = new Point(1500, 900), Target = new Point(80, 230);
+
+    [Fact]
+    public void Vuelve_a_donde_estaba() => Assert.Equal(Origin, CursorReturn.Position(Origin, Target, Target));
+
+    [Fact]
+    public void Conserva_lo_que_movio_el_usuario_durante_el_clic() =>
+        Assert.Equal(new Point(1530, 880), CursorReturn.Position(Origin, Target, new Point(110, 210)));
+
+    [Fact]
+    public void Si_otro_programa_recoloca_el_cursor_vuelve_al_origen() =>
+        Assert.Equal(Origin, CursorReturn.Position(Origin, Target, new Point(960, 540)));
+}
+
 public class PanicCornerTests
 {
     private static readonly Rectangle Desktop = new Rectangle(0, 0, 1920, 1080);
@@ -313,6 +329,7 @@ public class SettingsTests : IDisposable
         Assert.Equal("Diana", z.Window!.Title);
         Assert.True(p.FollowWindow);
         Assert.False(p.Zone2.Exists);
+        Assert.True(p.ReturnMouse);
     }
 
     [Fact]

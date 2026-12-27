@@ -164,24 +164,28 @@ namespace ClickPorColor
                 status.ActiveZone = active;
                 bool keyOk = profile.Mode == ClickMode.Automatic || IsDown(profile.HoldKey);
                 Point? moveTo = null;
-                bool blocked = false;
+                bool blocked = false, dragging = false;
                 if (active != ZonePriority.None)
                 {
                     moveTo = TargetPoint(profile, zones[active], status.Zones[active]);
                     blocked = Native.Windows.IsOwnAt(moveTo ?? Mouse.Position);
                     if (blocked) status.Problem = "El punto de clic cae sobre la ventana de Click: apártala.";
+                    // Mover el cursor a mitad de un arrastre del usuario lo soltaría en otro sitio.
+                    dragging = moveTo != null && profile.ReturnMouse && Mouse.ButtonHeld;
+                    if (dragging) status.Problem = "Espera a que sueltes el botón del ratón.";
                 }
 
                 // Las zonas se acaban de leer: el clic nunca usa un color antiguo.
-                if (pacer.Step(clock.Elapsed.TotalMilliseconds, active, keyOk && !blocked) && _running)
+                if (pacer.Step(clock.Elapsed.TotalMilliseconds, active, keyOk && !blocked && !dragging) && _running)
                 {
                     int hold = Math.Min(15, profile.IntervalMs / 3);
-                    if (!Mouse.Click(moveTo, profile.Button == ClickButton.Right, profile.DoubleClick, hold))
+                    if (!Mouse.Click(moveTo, profile.Button == ClickButton.Right, profile.DoubleClick, hold, profile.ReturnMouse))
                         status.Problem = "Windows ha rechazado el clic.";
-                    if (moveTo is Point moved) _corner!.MovedByProgram(moved);
+                    // Si el cursor ha vuelto, lo que haya cambiado de sitio sí es cosa del usuario.
+                    if (moveTo is Point moved && !profile.ReturnMouse) _corner!.MovedByProgram(moved);
                 }
 
-                status.State = active == ZonePriority.None || blocked ? EngineState.Waiting
+                status.State = active == ZonePriority.None || blocked || dragging ? EngineState.Waiting
                     : keyOk ? EngineState.Clicking : EngineState.WaitingKey;
                 if (pacer.LimitReached) Stop("Se alcanzó el límite de " + pacer.MaxClicks + " clics.");
             }

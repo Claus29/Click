@@ -58,6 +58,8 @@ namespace ClickPorColor.Core
         public ClickTarget Target = ClickTarget.FixedPoint;
         public ClickButton Button = ClickButton.Left;
         public bool DoubleClick;
+        /// <summary>Después de cada clic, deja el ratón donde lo tenía el usuario.</summary>
+        public bool ReturnMouse = true;
 
         public ClickMode Mode = ClickMode.Automatic;
         public int HoldKey = DefaultKeys.F7;

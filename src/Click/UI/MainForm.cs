@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using ClickPorColor.Core;
 using ClickPorColor.Native;
@@ -21,6 +22,12 @@ namespace ClickPorColor.UI
         private readonly System.Windows.Forms.Timer _saveLater = new System.Windows.Forms.Timer { Interval = 800 };
         private bool _loading;
         private bool _picking;
+
+        private readonly Updater _updater = new Updater();
+        private readonly System.Windows.Forms.Timer _checkUpdates = new System.Windows.Forms.Timer { Interval = 30 * 60 * 1000 };
+        private readonly Button _updateButton = Theme.Button(SearchUpdates);
+        private const string SearchUpdates = "Buscar actualizaciones";
+        private bool _updateFound, _updating;
 
         // Estado
         private readonly Panel _banner = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
@@ -54,6 +61,8 @@ namespace ClickPorColor.UI
 
         private readonly CheckBox _returnMouse = new CheckBox { Text = "Devolver el ratón a su sitio después de cada clic", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
 
+        private readonly NumericUpDown _still = Number(0, Limits.MaxStill);
+
         // Ritmo
         private readonly NumericUpDown _interval = Number(Limits.MinInterval, Limits.MaxInterval);
         private readonly NumericUpDown _delay = Number(0, Limits.MaxInterval);
@@ -70,7 +79,7 @@ namespace ClickPorColor.UI
 
         private Profile Current => _settings.Current;
 
-        public MainForm(string settingsPath)
+        public MainForm(string settingsPath, bool justUpdated)
         {
             _settingsPath = settingsPath;
             _settings = AppSettings.Load(settingsPath);
@@ -81,6 +90,14 @@ namespace ClickPorColor.UI
             LoadProfileList();
             ShowProfile();
             _refresh.Start();
+
+            if (justUpdated) _updateButton.Text = "Actualizado a " + Updater.Current;
+            Shown += async (s, e) =>
+            {
+                await Updater.DeleteOldVersionAsync();
+                await CheckUpdates(false);
+            };
+            _checkUpdates.Start();
         }
 
         // ---------- Construcción de la ventana ----------
@@ -103,7 +120,7 @@ namespace ClickPorColor.UI
         private void BuildLayout()
         {
             SuspendLayout();
-            Text = "Click por color";
+            Text = "Click por color " + Updater.Current;
             Font = new Font("Segoe UI", 9f);
             BackColor = Theme.Back;
             ForeColor = Theme.Text;
@@ -142,7 +159,17 @@ namespace ClickPorColor.UI
             rename.Click += (s, e) => RenameProfile();
             delete.Click += (s, e) => DeleteProfile();
             FlowLayoutPanel profileRow = Theme.Row(Theme.Label("Perfil"), _profiles, newProfile, rename, delete);
-            profileRow.Margin = new Padding(0, 0, 0, 8);
+            _updateButton.Anchor = AnchorStyles.Right;
+            _updateButton.Margin = new Padding(0, 3, 0, 3);
+            var topRow = new TableLayoutPanel
+            {
+                AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Dock = DockStyle.Fill,
+                Margin = new Padding(0, 0, 0, 8)
+            };
+            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            topRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            topRow.Controls.Add(profileRow);
+            topRow.Controls.Add(_updateButton);
 
             Control zone = Theme.Section("1. Zonas que se vigilan",
                 Theme.Label("Si las dos tienen el color, se pulsa siempre la zona 1.", true),
@@ -151,8 +178,9 @@ namespace ClickPorColor.UI
                 Theme.Row(_pickColor, _typeColor), _colors,
                 Theme.Row(Theme.Label("Tolerancia"), _tolerance, Theme.Label("%     Mínimo de la zona"), _minPercent, Theme.Label("%")));
             Control click = Theme.Section("3. Dónde y cómo hace clic",
-                _targetPoint, Theme.Row(_pickPoint[0], _pointText[0], _pickPoint[1], _pointText[1]), _targetCenter, _targetCursor,
-                Theme.Row(Theme.Label("Botón"), _button, Theme.Label("Clic"), _double), _returnMouse);
+                _targetPoint, Theme.Row(_pickPoint[0], _pointText[0], _pickPoint[1], _pointText[1]), Theme.Row(_targetCenter, _targetCursor),
+                Theme.Row(Theme.Label("Botón"), _button, Theme.Label("Clic"), _double), _returnMouse,
+                Theme.Row(Theme.Label("Esperar a que el ratón lleve quieto"), _still, Theme.Label("ms")));
             Control pace = Theme.Section("4. Ritmo",
                 Theme.Row(Theme.Label("Un clic cada"), _interval, Theme.Label("ms"), _rateText),
                 Theme.Row(Theme.Label("Esperar antes del primero"), _delay, Theme.Label("ms")),
@@ -176,8 +204,8 @@ namespace ClickPorColor.UI
             };
             root.Controls.Add(_banner, 0, 0);
             root.SetColumnSpan(_banner, 2);
-            root.Controls.Add(profileRow, 0, 1);
-            root.SetColumnSpan(profileRow, 2);
+            root.Controls.Add(topRow, 0, 1);
+            root.SetColumnSpan(topRow, 2);
             root.Controls.Add(left, 0, 2);
             root.Controls.Add(right, 1, 2);
             Controls.Add(root);
@@ -211,6 +239,12 @@ namespace ClickPorColor.UI
         private void WireEvents()
         {
             _startButton.Click += (s, e) => Toggle();
+            _updateButton.Click += async (s, e) =>
+            {
+                if (_updateFound) await InstallUpdate();
+                else await CheckUpdates(true);
+            };
+            _checkUpdates.Tick += async (s, e) => await CheckUpdates(false);
             _profiles.SelectedIndexChanged += (s, e) =>
             {
                 if (_loading || _profiles.SelectedItem == null) return;
@@ -233,7 +267,7 @@ namespace ClickPorColor.UI
 
             foreach (RadioButton radio in new[] { _targetPoint, _targetCenter, _targetCursor, _automatic, _holdMode })
                 radio.CheckedChanged += (s, e) => { if (((RadioButton)s!).Checked) ReadControls(); };
-            foreach (NumericUpDown number in new[] { _tolerance, _minPercent, _interval, _delay, _maxClicks })
+            foreach (NumericUpDown number in new[] { _tolerance, _minPercent, _interval, _delay, _maxClicks, _still })
                 number.ValueChanged += (s, e) => ReadControls();
             _returnMouse.CheckedChanged += (s, e) => ReadControls();
             foreach (ComboBox combo in new[] { _button, _double, _holdKey, _toggleKey, _stopKey })
@@ -267,6 +301,7 @@ namespace ClickPorColor.UI
             _button.SelectedIndex = (int)p.Button;
             _double.SelectedIndex = p.DoubleClick ? 1 : 0;
             _returnMouse.Checked = p.ReturnMouse;
+            _still.Value = p.StillMs;
             _interval.Value = p.IntervalMs;
             _delay.Value = p.InitialDelayMs;
             _maxClicks.Value = p.MaxClicks;
@@ -290,6 +325,7 @@ namespace ClickPorColor.UI
             p.Button = (ClickButton)_button.SelectedIndex;
             p.DoubleClick = _double.SelectedIndex == 1;
             p.ReturnMouse = _returnMouse.Checked;
+            p.StillMs = (int)_still.Value;
             p.IntervalMs = (int)_interval.Value;
             p.InitialDelayMs = (int)_delay.Value;
             p.MaxClicks = (int)_maxClicks.Value;
@@ -319,7 +355,7 @@ namespace ClickPorColor.UI
                 _pickPoint[i].Enabled = p.Target == ClickTarget.FixedPoint && zones[i].Exists;
             }
             _follow.Enabled = zones.Any(z => z.Window != null);
-            _returnMouse.Enabled = p.Target != ClickTarget.Cursor;
+            _still.Enabled = _returnMouse.Enabled = p.Target != ClickTarget.Cursor;
             _holdKey.Enabled = p.Mode == ClickMode.HoldKey;
             double perSecond = 1000.0 / p.IntervalMs;
             _rateText.Text = perSecond >= 1 ? "≈ " + perSecond.ToString("0.#") + " por segundo"
@@ -524,6 +560,71 @@ namespace ClickPorColor.UI
             ShowProfile();
         }
 
+        // ---------- Actualizaciones ----------
+
+        /// <summary>Mira si hay versión nueva. Si no lo ha pedido el usuario, los fallos no molestan.</summary>
+        private async Task CheckUpdates(bool asked)
+        {
+            if (_updating || _updateFound) return;
+            _updating = true;
+            if (asked) ShowUpdateButton("Buscando…", false);
+            try
+            {
+                UpdateInfo? found = await _updater.CheckAsync();
+                if (IsDisposed) return;
+                _updateFound = found != null;
+                if (found != null) ShowUpdateButton("Actualizar a " + found.Version, true);
+                else if (asked) ShowUpdateButton("Tienes la última versión", false);
+            }
+            catch (UpdateException e)
+            {
+                if (!asked || IsDisposed) return;
+                ShowUpdateButton(SearchUpdates, false);
+                Warn(e.Message);
+            }
+            finally
+            {
+                _updating = false;
+            }
+        }
+
+        private async Task InstallUpdate()
+        {
+            if (_updating) return;
+            _updating = true;
+            _engine.Stop();
+            string label = _updateButton.Text;
+            _updateButton.Enabled = false;
+            _updateButton.Text = "Actualizando…";
+            try
+            {
+                await _updater.InstallAsync();
+                if (IsDisposed) return;
+                SaveNow();
+                Updater.StartNewVersion();
+                Close(); // la copia nueva está esperando a que esta termine
+            }
+            catch (UpdateException e)
+            {
+                if (IsDisposed) return;
+                _updateButton.Text = label;
+                _updateButton.Enabled = true;
+                Warn(e.Message);
+            }
+            finally
+            {
+                _updating = false;
+            }
+        }
+
+        private void ShowUpdateButton(string text, bool highlight)
+        {
+            _updateButton.Text = text;
+            _updateButton.BackColor = highlight ? Theme.Clicking : Theme.Card;
+            _updateButton.ForeColor = highlight ? Color.White : Theme.Text;
+            _updateButton.FlatAppearance.BorderColor = highlight ? Theme.Clicking : Theme.Border;
+        }
+
         // ---------- Iniciar y parar ----------
 
         private void Toggle()
@@ -598,6 +699,11 @@ namespace ClickPorColor.UI
                     color = Theme.Accent;
                     title = "Esperando la tecla";
                     detail = "Color en la zona " + (status.ActiveZone + 1) + ": mantén pulsada " + KeyChoice.NameOf(p.HoldKey) + ".";
+                    break;
+                case EngineState.WaitingMouse:
+                    color = Theme.Accent;
+                    title = "Esperando a que sueltes el ratón";
+                    detail = "Color en la zona " + (status.ActiveZone + 1) + ". Hará clic cuando lleve " + (p.StillMs / 1000.0).ToString("0.###") + " s quieto.";
                     break;
                 case EngineState.Waiting:
                     color = Theme.Accent;
@@ -711,6 +817,7 @@ namespace ClickPorColor.UI
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             _refresh.Stop();
+            _checkUpdates.Stop();
             _engine.Dispose();
             foreach (ZoneFrame frame in _frames) frame.Dispose();
             SaveNow();

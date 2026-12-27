@@ -149,6 +149,20 @@ public class ClickPacerTests
         Assert.False(pacer.Step(2049, 0, true));
     }
 
+    [Fact]
+    public void Una_pausa_no_adelanta_el_siguiente_clic()
+    {
+        var pacer = new ClickPacer { IntervalMs = 1000, InitialDelayMs = 200 };
+        pacer.Step(0, 0, true);
+        Assert.True(pacer.Step(200, 0, true));
+        Assert.False(pacer.Step(400, 0, true, paused: true));
+        Assert.False(pacer.Step(800, 0, true));
+        Assert.True(pacer.Step(1200, 0, true));
+        Assert.False(pacer.Step(4000, 0, true, paused: true));
+        Assert.True(pacer.Step(5000, 0, true));
+        Assert.False(pacer.Step(5900, 0, true));
+    }
+
     // ----- Prioridad entre dos zonas -----
 
     [Fact]
@@ -201,20 +215,126 @@ public class ClickPacerTests
     }
 }
 
-public class CursorReturnTests
+public class HandActivityTests
 {
-    private static readonly Point Origin = new Point(1500, 900), Target = new Point(80, 230);
+    private static readonly Point Rest = new Point(500, 500), Target = new Point(80, 230);
 
     [Fact]
-    public void Vuelve_a_donde_estaba() => Assert.Equal(Origin, CursorReturn.Position(Origin, Target, Target));
+    public void Cuenta_el_tiempo_desde_el_ultimo_movimiento()
+    {
+        var hand = new HandActivity(Rest, 0);
+        for (int t = 20; t <= 1000; t += 20) hand.Observe(new Point(500 + t, 500), false, t);
+        Assert.Equal(0, hand.StillMs(1000));
+        hand.Observe(new Point(1500, 500), false, 1400);
+        Assert.Equal(400, hand.StillMs(1400));
+    }
 
     [Fact]
-    public void Conserva_lo_que_movio_el_usuario_durante_el_clic() =>
-        Assert.Equal(new Point(1530, 880), CursorReturn.Position(Origin, Target, new Point(110, 210)));
+    public void Un_boton_pulsado_cuenta_aunque_no_se_mueva()
+    {
+        var hand = new HandActivity(Rest, 0);
+        hand.Observe(Rest, true, 3000);
+        hand.Observe(Rest, false, 3400);
+        Assert.Equal(400, hand.StillMs(3400));
+    }
 
     [Fact]
-    public void Si_otro_programa_recoloca_el_cursor_vuelve_al_origen() =>
-        Assert.Equal(Origin, CursorReturn.Position(Origin, Target, new Point(960, 540)));
+    public void El_temblor_de_un_pixel_no_cuenta_pero_un_movimiento_lento_si()
+    {
+        var hand = new HandActivity(Rest, 0);
+        for (int t = 20; t <= 1000; t += 20) hand.Observe(new Point(500 + t / 20 % 2, 500), false, t);
+        Assert.Equal(1000, hand.StillMs(1000));
+        for (int t = 1020; t <= 2000; t += 20) hand.Observe(new Point(500 + (t - 1000) / 20, 500), false, t);
+        Assert.InRange(hand.StillMs(2000), 0, 60);
+    }
+
+    [Fact]
+    public void Los_movimientos_del_programa_no_cuentan()
+    {
+        var hand = new HandActivity(Rest, 0);
+        hand.AfterClick(Target, Target, false, 1000);
+        hand.Observe(Target, false, 1020);
+        Assert.Equal(1020, hand.StillMs(1020));
+        hand.AfterClick(Target, Target, true, 2000);
+        Assert.Equal(0, hand.StillMs(2000));
+    }
+
+    [Fact]
+    public void Si_el_cursor_tarda_en_volver_del_clic_no_se_confunde_con_la_mano()
+    {
+        var hand = new HandActivity(Rest, 0);
+        hand.AfterClick(Target, Rest, false, 1000);
+        hand.Observe(Target, false, 1020);
+        Assert.Equal(Rest, hand.Position(Target));
+        hand.Observe(Rest, false, 1100);
+        Assert.Equal(1100, hand.StillMs(1100));
+
+        // Si el usuario se ha movido, puede ir también al punto de clic: ya es cosa suya.
+        hand.Observe(new Point(300, 400), false, 1380);
+        hand.Observe(Target, false, 1400);
+        Assert.Equal(0, hand.StillMs(1400));
+        Assert.Equal(Target, hand.Position(Target));
+    }
+
+    [Fact]
+    public void Un_salto_grande_durante_el_clic_no_es_de_la_mano()
+    {
+        Assert.Equal(new Size(30, -20), CursorReturn.HandMove(Target, new Point(110, 210)));
+        Assert.Equal(Size.Empty, CursorReturn.HandMove(Target, new Point(960, 540)));
+        Assert.Equal(Size.Empty, CursorReturn.HandMove(Target, Target));
+    }
+}
+
+public class UpdateTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Path.GetRandomFileName())).FullName;
+    private string Exe => Path.Combine(_dir, "Click.exe");
+
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    // SHA-256 de "abc".
+    private const string Hash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    [Fact]
+    public void Lee_la_version_y_comprueba_la_huella()
+    {
+        UpdateInfo info = UpdateInfo.Parse("1.10.0\r\n" + Hash.ToUpper() + "\r\n")!;
+        Assert.True(info.IsNewerThan(new Version(1, 9, 9, 0)));
+        Assert.False(info.IsNewerThan(new Version(1, 10, 0, 0)));
+        Assert.False(info.IsNewerThan(new Version(2, 0)));
+        Assert.True(info.Matches(new byte[] { 97, 98, 99 }));
+        Assert.False(info.Matches(new byte[] { 97, 98 }));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<html>404</html>")]
+    [InlineData("1.3.0")]
+    [InlineData("1.3.0\nabc")]
+    public void Rechaza_un_archivo_de_version_raro(string text) => Assert.Null(UpdateInfo.Parse(text));
+
+    [Fact]
+    public void Cambia_el_exe_y_guarda_el_anterior()
+    {
+        File.WriteAllText(Exe, "viejo");
+        File.WriteAllText(ExeSwap.OldPath(Exe), "resto de otra vez");
+        ExeSwap.Install(Exe, new byte[] { 97, 98, 99 });
+        Assert.Equal("abc", File.ReadAllText(Exe));
+        Assert.Equal("viejo", File.ReadAllText(ExeSwap.OldPath(Exe)));
+        ExeSwap.Undo(Exe);
+        Assert.Equal("viejo", File.ReadAllText(Exe));
+        Assert.Single(Directory.GetFiles(_dir));
+    }
+
+    [Fact]
+    public void Si_no_puede_cambiarlo_el_exe_sigue_igual()
+    {
+        File.WriteAllText(Exe, "viejo");
+        Directory.CreateDirectory(ExeSwap.OldPath(Exe)); // impide apartar el actual
+        Assert.ThrowsAny<Exception>(() => ExeSwap.Install(Exe, new byte[] { 97 }));
+        Assert.Equal("viejo", File.ReadAllText(Exe));
+        Assert.Single(Directory.GetFiles(_dir));
+    }
 }
 
 public class PanicCornerTests
@@ -330,6 +450,7 @@ public class SettingsTests : IDisposable
         Assert.True(p.FollowWindow);
         Assert.False(p.Zone2.Exists);
         Assert.True(p.ReturnMouse);
+        Assert.Equal(500, p.StillMs);
     }
 
     [Fact]

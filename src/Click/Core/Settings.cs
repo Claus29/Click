@@ -60,6 +60,8 @@ namespace ClickPorColor.Core
         public bool DoubleClick;
         /// <summary>Después de cada clic, deja el ratón donde lo tenía el usuario.</summary>
         public bool ReturnMouse = true;
+        /// <summary>Tiempo que el usuario debe llevar sin tocar el ratón antes de moverlo. 0 = no esperar.</summary>
+        public int StillMs = 500;
 
         public ClickMode Mode = ClickMode.Automatic;
         public int HoldKey = DefaultKeys.F7;
@@ -111,6 +113,7 @@ namespace ClickPorColor.Core
             MinPercent = Clamp(MinPercent, 1, 100);
             IntervalMs = Clamp(IntervalMs, Limits.MinInterval, Limits.MaxInterval);
             InitialDelayMs = Clamp(InitialDelayMs, 0, Limits.MaxInterval);
+            StillMs = Clamp(StillMs, 0, Limits.MaxStill);
             MaxClicks = Clamp(MaxClicks, 0, Limits.MaxClicks);
             Colors = Colors.Where(c => ColorMatch.TryParse(c, out _)).Distinct().ToList();
         }
@@ -123,6 +126,7 @@ namespace ClickPorColor.Core
         public const int MinInterval = 10;
         public const int MaxInterval = 3600000;
         public const int MaxClicks = 1000000;
+        public const int MaxStill = 60000;
     }
 
     /// <summary>Códigos de tecla de Windows usados como valores por defecto.</summary>

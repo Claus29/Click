@@ -22,9 +22,10 @@ namespace ClickPorColor.Core
 
         /// <summary>
         /// Se llama después de cada lectura. Devuelve true si hay que hacer clic ahora mismo.
-        /// Al cambiar de zona se empieza de nuevo, con su espera inicial.
+        /// Al cambiar de zona se empieza de nuevo, con su espera inicial. En pausa no hace clic,
+        /// pero no olvida cuándo tocaba el siguiente.
         /// </summary>
-        public bool Step(double nowMs, int zone, bool allowed)
+        public bool Step(double nowMs, int zone, bool allowed, bool paused = false)
         {
             if (!allowed) zone = ZonePriority.None;
             if (zone != _zone)
@@ -32,11 +33,12 @@ namespace ClickPorColor.Core
                 _zone = zone;
                 _next = nowMs + InitialDelayMs;
             }
-            if (zone == ZonePriority.None || LimitReached || nowMs < _next) return false;
+            if (zone == ZonePriority.None || LimitReached || paused || nowMs < _next) return false;
 
             Clicks++;
             // Mantiene el ritmo medio, pero sin ráfagas para recuperar un retraso.
-            _next = Math.Max(_next + IntervalMs, nowMs + IntervalMs / 2.0);
+            _next = nowMs - _next >= IntervalMs ? nowMs + IntervalMs
+                : Math.Max(_next + IntervalMs, nowMs + IntervalMs / 2.0);
             return true;
         }
 

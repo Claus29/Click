@@ -37,6 +37,41 @@ namespace ClickPorColor.Native
             public int bmiColors;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWINPUTDEVICE
+        {
+            public ushort UsagePage, Usage;
+            public uint Flags;
+            public IntPtr Target;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWINPUTHEADER
+        {
+            public int Type, Size;
+            public IntPtr Device, WParam;
+        }
+
+        /// <summary>RAWINPUT cuando el dispositivo es un ratón.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        public struct RAWINPUTMOUSE
+        {
+            public RAWINPUTHEADER Header;
+            public ushort Flags, Padding, ButtonFlags, ButtonData;
+            public uint RawButtons;
+            public int LastX, LastY;
+            public int ExtraInformation;
+        }
+
+        public const int WM_INPUT = 0x00FF;
+        public const uint RIDEV_INPUTSINK = 0x100;
+        public const uint RID_INPUT = 0x10000003;
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, int size);
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern int GetRawInputData(IntPtr handle, uint command, out RAWINPUTMOUSE data, ref int size, int headerSize);
+
         public const uint MOUSEEVENTF_LEFTDOWN = 0x02, MOUSEEVENTF_LEFTUP = 0x04;
         public const uint MOUSEEVENTF_RIGHTDOWN = 0x08, MOUSEEVENTF_RIGHTUP = 0x10;
         public const int SRCCOPY = 0x00CC0020;

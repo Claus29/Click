@@ -12,6 +12,8 @@ Como no lleva firma digital, la primera vez Windows puede avisar: **Más informa
 2. **Cuentagotas**: espera a que aparezca el color (por ejemplo, el amarillo), pulsa el botón y haz clic sobre él.
 3. **Punto 1** y **Punto 2**: haz clic donde el programa tiene que pulsar para cada zona.
    Después de cada clic el ratón vuelve a donde lo tenías; se puede desactivar.
+   Mientras muevas el ratón o tengas un botón pulsado, Click espera: actúa cuando lleva medio segundo quieto.
+   Ese tiempo se cambia en «Esperar a que el ratón lleve quieto» (0 = no esperar).
 4. Pon cada cuántos milisegundos quieres un clic (1000 = uno por segundo).
 5. Pulsa **Iniciar** o **F6**.
 
@@ -40,6 +42,12 @@ Las dos zonas comparten colores, tolerancia, ritmo, modo y teclas.
 
 Las teclas se pueden cambiar. Los ajustes se guardan solos, por perfiles, en `%APPDATA%\Click\perfiles.xml`.
 
+## Actualizaciones
+
+Click mira en GitHub al abrirse y cada media hora. Cuando hay una versión nueva, el botón de arriba a la derecha
+pasa a **Actualizar a …**: al pulsarlo, la descarga, comprueba que ha llegado bien, se cierra y se vuelve a abrir ya
+actualizado, con tus ajustes. Si algo falla, se queda la versión que tenías. El repositorio tiene que ser público.
+
 ## Si algo no va
 
 - **No detecta el color**: mira «Color detectado». Si se queda cerca del mínimo, sube la tolerancia,
@@ -52,6 +60,12 @@ Las teclas se pueden cambiar. Los ajustes se guardan solos, por perfiles, en `%A
 - **La zona sale en negro**: algunos juegos a pantalla completa no se dejan leer. Ponlos en ventana o en ventana sin bordes.
 - La zona se lee tal como se ve: si otra ventana la tapa, el programa ve esa otra ventana.
 - Algunos juegos prohíben los autoclickers y pueden sancionar la cuenta. Click no intenta ocultarse.
+
+## Publicar una versión nueva
+
+1. Sube el número de `<Version>` en `src/Click/Click.csproj`.
+2. Ejecuta `./publicar.sh`: pasa las pruebas, compila `Click.exe` y escribe `version.txt`.
+3. Haz commit y push a la rama principal. Los programas instalados la detectan solos.
 
 ## Compilarlo
 

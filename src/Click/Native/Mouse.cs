@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using ClickPorColor.Core;
@@ -17,19 +18,28 @@ namespace ClickPorColor.Native
             }
         }
 
-        /// <summary>true si el usuario tiene pulsado el botón izquierdo o el derecho (el programa siempre suelta los suyos).</summary>
-        public static bool ButtonHeld => IsDown(0x01) || IsDown(0x02);
+        public static void MoveTo(Point p) => Win32.SetCursorPos(p.X, p.Y);
+
+        // Izquierdo, derecho, central y los dos laterales.
+        private static readonly int[] Buttons = { 0x01, 0x02, 0x04, 0x05, 0x06 };
+
+        /// <summary>
+        /// true si el usuario tiene pulsado algún botón (el programa siempre suelta los suyos).
+        /// No cuenta el que se use como tecla de permiso.
+        /// </summary>
+        public static bool IsButtonHeld(int except) => Buttons.Any(b => b != except && IsDown(b));
 
         private static bool IsDown(int button) => (Win32.GetAsyncKeyState(button) & 0x8000) != 0;
 
         /// <summary>
         /// Hace clic. holdMs es el tiempo con el botón pulsado: muchos juegos ignoran un clic instantáneo.
-        /// Con goBack, el cursor vuelve a donde estaba, más lo que lo haya movido el usuario mientras tanto.
+        /// Con goBack, el cursor vuelve a origin, más lo que lo haya movido el usuario mientras tanto.
         /// </summary>
-        public static bool Click(Point? moveTo, bool right, bool twice, int holdMs, bool goBack)
+        /// <param name="left">Dónde ha quedado el cursor.</param>
+        /// <param name="handMoved">true si el usuario movió el ratón durante el clic.</param>
+        public static bool Click(Point origin, Point? moveTo, bool right, bool twice, int holdMs, bool goBack, out Point left, out bool handMoved)
         {
-            Point origin = Position;
-            if (moveTo is Point p) Win32.SetCursorPos(p.X, p.Y);
+            if (moveTo is Point p) MoveTo(p);
 
             // Con los botones intercambiados en Windows (zurdos), SendInput también los intercambia.
             if (Win32.GetSystemMetrics(Win32.SM_SWAPBUTTON) != 0) right = !right;
@@ -44,12 +54,15 @@ namespace ClickPorColor.Native
                 ok &= Send(up);
             }
 
-            if (goBack && moveTo is Point target)
+            // Un respiro para que el programa atienda el clic con el cursor todavía encima.
+            if (goBack) Thread.Sleep(Math.Min(holdMs, 8));
+            left = Position;
+            Size move = CursorReturn.HandMove(moveTo ?? origin, left);
+            handMoved = !move.IsEmpty;
+            if (goBack && moveTo != null)
             {
-                // Un respiro para que el programa atienda el clic con el cursor todavía encima.
-                Thread.Sleep(Math.Min(holdMs, 8));
-                Point back = CursorReturn.Position(origin, target, Position);
-                Win32.SetCursorPos(back.X, back.Y);
+                left = origin + move;
+                MoveTo(left);
             }
             return ok;
         }
@@ -58,6 +71,7 @@ namespace ClickPorColor.Native
         {
             var input = new Win32.INPUT { type = 0 };
             input.mi.dwFlags = flags;
+            input.mi.dwExtraInfo = new IntPtr(MouseListener.OwnClicks);
             return Win32.SendInput(1, new[] { input }, Marshal.SizeOf(typeof(Win32.INPUT))) == 1;
         }
     }

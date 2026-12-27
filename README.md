@@ -54,8 +54,9 @@ actualizado, con tus ajustes. Si algo falla, se queda la versión que tenías. E
 - **No detecta el color**: mira «Color detectado». Si se queda cerca del mínimo, sube la tolerancia,
   baja el mínimo o elige una zona más ajustada.
 - **Se para al poner el ratón encima**: el botón cambia de tono. Añade también ese segundo color.
-- **El programa no reacciona a los clics**: algunos miran dónde está el ratón un poco después del clic.
-  Desactiva «Devolver el ratón a su sitio después de cada clic».
+- **Se pone verde y no pasa nada**: la barra verde dice que ve el color; el marco verde en la pantalla, que está haciendo
+  clic. Con el marco verde y sin efecto, el otro programa no recoge el clic: prueba con un clic cada 250 ms, revisa el
+  punto y desactiva «Devolver el ratón a su sitio después de cada clic». Si no, abre Click como administrador.
 - **La ventana se mueve**: activa «Cada zona sigue a la ventana de su programa». Sigue la posición, no los cambios de tamaño.
 - **No hace clic en un programa abierto como administrador**: abre Click también como administrador.
 - **La zona sale en negro**: algunos juegos a pantalla completa no se dejan leer. Ponlos en ventana o en ventana sin bordes.

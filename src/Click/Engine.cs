@@ -197,9 +197,9 @@ namespace ClickPorColor
                 // Las zonas se acaban de leer: el clic nunca usa un color antiguo.
                 if (pacer.Step(clock.Elapsed.TotalMilliseconds, active, keyOk && !blocked, handBusy || typing) && _running)
                 {
-                    int hold = Math.Min(15, profile.IntervalMs / 3);
+                    int phase = ClickTiming.PhaseMs(profile.IntervalMs, profile.DoubleClick);
                     Point origin = _hand.Position(Mouse.Position);
-                    if (!Mouse.Click(origin, moveTo, profile.Button == ClickButton.Right, profile.DoubleClick, hold, profile.ReturnMouse, out Point left, out bool handMoved))
+                    if (!Mouse.Click(origin, moveTo, profile.Button == ClickButton.Right, profile.DoubleClick, phase, profile.ReturnMouse, out Point left, out bool handMoved))
                         status.Problem = "Windows ha rechazado el clic.";
                     _hand.AfterClick(moveTo ?? origin, left, handMoved, clock.Elapsed.TotalMilliseconds);
                     // Si el cursor ha vuelto, lo que haya cambiado de sitio sí es cosa del usuario.

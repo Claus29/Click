@@ -32,14 +32,22 @@ namespace ClickPorColor.Native
         private static bool IsDown(int button) => (Win32.GetAsyncKeyState(button) & 0x8000) != 0;
 
         /// <summary>
-        /// Hace clic. holdMs es el tiempo con el botón pulsado: muchos juegos ignoran un clic instantáneo.
+        /// Hace clic. phaseMs es lo que dura cada fase del clic (ver ClickTiming).
         /// Con goBack, el cursor vuelve a origin, más lo que lo haya movido el usuario mientras tanto.
         /// </summary>
         /// <param name="left">Dónde ha quedado el cursor.</param>
         /// <param name="handMoved">true si el usuario movió el ratón durante el clic.</param>
-        public static bool Click(Point origin, Point? moveTo, bool right, bool twice, int holdMs, bool goBack, out Point left, out bool handMoved)
+        public static bool Click(Point origin, Point? moveTo, bool right, bool twice, int phaseMs, bool goBack, out Point left, out bool handMoved)
         {
-            if (moveTo is Point p) MoveTo(p);
+            Size early = Size.Empty;
+            if (moveTo is Point p && Position != p)
+            {
+                MoveTo(p);
+                Thread.Sleep(phaseMs);
+                // Si el usuario ha movido el ratón en esa espera, el clic no debe caer en otro sitio.
+                early = CursorReturn.HandMove(p, Position);
+                if (!early.IsEmpty) MoveTo(p);
+            }
 
             // Con los botones intercambiados en Windows (zurdos), SendInput también los intercambia.
             if (Win32.GetSystemMetrics(Win32.SM_SWAPBUTTON) != 0) right = !right;
@@ -49,15 +57,16 @@ namespace ClickPorColor.Native
             bool ok = true;
             for (int i = 0; i < (twice ? 2 : 1); i++)
             {
+                if (i > 0) Thread.Sleep(phaseMs);
                 ok &= Send(down);
-                Thread.Sleep(holdMs);
+                Thread.Sleep(phaseMs);
                 ok &= Send(up);
             }
 
-            // Un respiro para que el programa atienda el clic con el cursor todavía encima.
-            if (goBack) Thread.Sleep(Math.Min(holdMs, 8));
+            // Que el programa atienda el clic con el cursor todavía encima.
+            if (goBack && moveTo != null) Thread.Sleep(phaseMs);
             left = Position;
-            Size move = CursorReturn.HandMove(moveTo ?? origin, left);
+            Size move = early + CursorReturn.HandMove(moveTo ?? origin, left);
             handMoved = !move.IsEmpty;
             if (goBack && moveTo != null)
             {

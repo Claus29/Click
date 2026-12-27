@@ -462,3 +462,18 @@ public class SettingsTests : IDisposable
         Assert.Equal(new[] { "#FFD700" }, p.Colors);
     }
 }
+
+public class ClickTimingTests
+{
+    [Theory]
+    [InlineData(100, false, 25)]
+    [InlineData(1000, false, 40)]
+    [InlineData(10, false, 2)]
+    [InlineData(100, true, 16)]
+    public void Las_fases_del_clic_caben_en_el_intervalo(int interval, bool twice, int expected)
+    {
+        int phase = ClickTiming.PhaseMs(interval, twice);
+        Assert.Equal(expected, phase);
+        Assert.True(phase * (twice ? 5 : 3) < interval);
+    }
+}

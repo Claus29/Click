@@ -4,13 +4,12 @@ using System.Runtime.InteropServices;
 
 namespace ClickPorColor.Native
 {
-    /// <summary>Lee un rectángulo de la pantalla. Reutiliza la memoria entre lecturas.</summary>
+    /// <summary>Captura un rectángulo de la pantalla. Reutiliza la memoria entre lecturas.</summary>
     internal sealed class ScreenReader : IDisposable
     {
         private IntPtr _dc, _bitmap, _oldBitmap, _bits;
         private Size _size;
-
-        public int[] Pixels { get; private set; } = new int[0];
+        private Point _origin;
 
         public bool Read(Rectangle area)
         {
@@ -27,8 +26,18 @@ namespace ClickPorColor.Native
                 Win32.ReleaseDC(IntPtr.Zero, screen);
             }
             Win32.GdiFlush();
-            Marshal.Copy(_bits, Pixels, 0, Pixels.Length);
+            _origin = area.Location;
             return true;
+        }
+
+        /// <summary>Copia los píxeles de una parte de lo capturado. area va en coordenadas de pantalla.</summary>
+        public void CopyTo(int[] pixels, Rectangle area)
+        {
+            for (int y = 0; y < area.Height; y++)
+            {
+                long start = ((long)(area.Y - _origin.Y + y) * _size.Width + area.X - _origin.X) * sizeof(int);
+                Marshal.Copy(new IntPtr(_bits.ToInt64() + start), pixels, y * area.Width, area.Width);
+            }
         }
 
         private bool Resize(Size size)
@@ -48,7 +57,6 @@ namespace ClickPorColor.Native
             }
             _oldBitmap = Win32.SelectObject(_dc, _bitmap);
             _size = size;
-            Pixels = new int[size.Width * size.Height];
             return true;
         }
 

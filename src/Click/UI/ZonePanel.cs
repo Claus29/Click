@@ -4,49 +4,40 @@ using ClickPorColor.Core;
 
 namespace ClickPorColor.UI
 {
-    /// <summary>Controles y lectura en vivo de una zona.</summary>
+    /// <summary>Sitio y lectura en vivo de la zona elegida en la lista.</summary>
     internal sealed class ZonePanel : TableLayoutPanel
     {
-        private const int ColumnWidth = 176;
+        private const int PreviewWidth = 172, TextWidth = 176;
 
-        public readonly Button Pick, Remove;
-        private readonly Label _size = Theme.Label("", true);
-        private readonly Label _window = new Label { AutoSize = false, AutoEllipsis = true, ForeColor = Theme.Muted, Width = ColumnWidth, Height = 18, Margin = new Padding(0, 0, 0, 6) };
-        private readonly ZonePreview _preview = new ZonePreview { Size = new Size(ColumnWidth, 66), Margin = new Padding(0, 0, 0, 6) };
-        private readonly LevelBar _level = new LevelBar { Width = ColumnWidth, Margin = Padding.Empty };
-        private readonly Label _levelText = Theme.Label("", true);
+        public readonly Button Pick = Theme.Button("Cambiar sitio");
+        private readonly Label _size = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0, 1, 0, 1) };
+        private readonly Label _levelText = new Label { AutoSize = true, ForeColor = Theme.Muted, Margin = new Padding(0, 1, 0, 0) };
+        private readonly ZonePreview _preview = new ZonePreview { Size = new Size(PreviewWidth, 66), Margin = new Padding(0, 0, 10, 4) };
+        private readonly LevelBar _level = new LevelBar { Width = PreviewWidth + 10 + TextWidth, Margin = new Padding(0, 0, 0, 4) };
 
-        public ZonePanel(int number)
+        public ZonePanel()
         {
             AutoSize = true;
             AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            ColumnCount = 1;
-            Margin = new Padding(0, 0, number == 1 ? 12 : 0, 0);
-
-            Pick = Theme.Button("Elegir zona " + number, true);
-            Remove = Theme.Button("Quitar");
-            // La zona 1 siempre hace falta; solo se quita la opcional.
-            Remove.Visible = number > 1;
-            Controls.Add(Theme.Row(Pick, Remove));
-            Controls.AddRange(new Control[] { _size, _window, _preview, _level, _levelText });
-            _optional = number > 1;
+            ColumnCount = 2;
+            Margin = Padding.Empty;
+            Pick.Margin = new Padding(0, 0, 0, 2);
+            FlowLayoutPanel text = Theme.Row(Pick, _size, _levelText);
+            text.FlowDirection = FlowDirection.TopDown;
+            Controls.Add(_preview, 0, 0);
+            Controls.Add(text, 1, 0);
+            Controls.Add(_level, 0, 1);
+            SetColumnSpan(_level, 2);
         }
 
-        private readonly bool _optional;
+        public void ShowZone(ZoneArea? zone) =>
+            _size.Text = zone == null || !zone.Exists ? "Sin elegir" : zone.Width + " × " + zone.Height + " píxeles";
 
-        public void ShowZone(ZoneArea zone)
-        {
-            _size.Text = zone.Exists ? zone.Width + " × " + zone.Height + " píxeles" : _optional ? "Opcional, sin elegir" : "Sin elegir";
-            _window.Text = zone.Window == null ? ""
-                : "En: " + (zone.Window.Title.Length > 0 ? zone.Window.Title : zone.Window.Process);
-            Remove.Enabled = zone.Exists;
-        }
-
-        public void ShowReading(ZoneStatus status, int minPercent, bool hasColors)
+        public void ShowReading(ZoneStatus status, ZoneArea? zone)
         {
             _preview.Set(status.Preview, status.PreviewSize);
-            _level.Set(status.Preview == null ? 0 : status.Fraction, minPercent);
-            string text = status.Preview == null || !hasColors ? "Color detectado: —"
+            _level.Set(status.Preview == null ? 0 : status.Fraction, zone?.MinPercent ?? 50);
+            string text = status.Preview == null || zone == null || zone.Colors.Count == 0 ? "Color detectado: —"
                 : "Color detectado: " + (status.Fraction * 100).ToString("0") + " %";
             if (_levelText.Text != text) _levelText.Text = text;
         }

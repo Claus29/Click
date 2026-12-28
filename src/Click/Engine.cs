@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
@@ -15,7 +16,8 @@ namespace ClickPorColor
     internal sealed class EngineConfig
     {
         public readonly Profile Profile;
-        public readonly int[] Colors;
+        /// <summary>Los colores de cada zona.</summary>
+        public readonly int[][] Colors;
         public readonly int ToggleKey, StopKey;
 
         public EngineConfig(Profile profile, int toggleKey, int stopKey)
@@ -23,11 +25,11 @@ namespace ClickPorColor
             Profile = profile.Copy(profile.Name);
             ToggleKey = toggleKey;
             StopKey = stopKey;
-            Colors = Profile.Colors.Select(c =>
+            Colors = Profile.Zones.Select(z => z.Colors.Select(c =>
             {
                 ColorMatch.TryParse(c, out int rgb);
                 return rgb;
-            }).ToArray();
+            }).ToArray()).ToArray();
         }
     }
 
@@ -48,11 +50,12 @@ namespace ClickPorColor
     internal sealed class EngineStatus
     {
         public EngineState State;
-        /// <summary>Zona que toca pulsar (0 = zona 1), o ZonePriority.None.</summary>
+        /// <summary>Zona que toca pulsar (0 = la primera), o ZonePriority.None.</summary>
         public int ActiveZone = ZonePriority.None;
         public string? Problem;
         public int Clicks;
-        public ZoneStatus[] Zones = { new ZoneStatus(), new ZoneStatus() };
+        /// <summary>Por el mismo orden que las del perfil.</summary>
+        public ZoneStatus[] Zones = new ZoneStatus[0];
     }
 
     /// <summary>
@@ -65,7 +68,6 @@ namespace ClickPorColor
         private const int IdlePollMs = 100;
         private const int PreviewEveryMs = 90;
         private const int MaxPreviewSide = 240;
-        private const int ZoneCount = 2;
 
         private readonly Thread _thread;
         private readonly InputListener _listener = new InputListener();
@@ -77,7 +79,10 @@ namespace ClickPorColor
         private volatile bool _running;
         private volatile string? _stopReason;
         private ClickPacer _pacer = new ClickPacer();
-        private ZonePriority _priority = new ZonePriority(ZoneCount);
+        private ZonePriority _priority = new ZonePriority(0);
+        private readonly List<ZoneWatcher> _watchers = new List<ZoneWatcher>();
+        private readonly ScreenReader _together = new ScreenReader();
+        private volatile int _previewZone;
         private PanicCorner? _corner;
         private HandActivity? _hand;
 
@@ -90,6 +95,8 @@ namespace ClickPorColor
         }
 
         public bool Running => _running;
+        /// <summary>La única zona de la que se prepara imagen para enseñarla.</summary>
+        public int PreviewZone { set => _previewZone = value; }
         public EngineStatus Status => _status;
         /// <summary>Por qué se paró la última vez, si no fue con el botón.</summary>
         public string? StopReason => _stopReason;
@@ -108,7 +115,7 @@ namespace ClickPorColor
                 if (_running) return;
                 _corner = new PanicCorner(SystemInformation.VirtualScreen, ScreenCorners(), Mouse.Position);
                 _pacer = new ClickPacer();
-                _priority = new ZonePriority(ZoneCount);
+                _priority = new ZonePriority(_config.Profile.Zones.Count);
                 _stopReason = null;
                 Win32.timeBeginPeriod(1);
                 _running = true;
@@ -133,22 +140,24 @@ namespace ClickPorColor
         {
             var clock = Stopwatch.StartNew();
             _hand = new HandActivity(Mouse.Position, 0);
-            var watchers = new[] { new ZoneWatcher(), new ZoneWatcher() };
             double lastPreview = -PreviewEveryMs;
             while (!_disposed)
             {
-                double wait = Step(clock, watchers, ref lastPreview);
+                double wait = Step(clock, ref lastPreview);
                 _wake.WaitOne((int)Math.Max(1, wait));
             }
-            foreach (ZoneWatcher watcher in watchers) watcher.Dispose();
+            foreach (ZoneWatcher watcher in _watchers) watcher.Dispose();
+            _together.Dispose();
         }
 
-        private double Step(Stopwatch clock, ZoneWatcher[] watchers, ref double lastPreview)
+        private double Step(Stopwatch clock, ref double lastPreview)
         {
             EngineConfig config = _config;
             Profile profile = config.Profile;
-            ZoneArea[] zones = profile.Zones;
+            List<ZoneArea> zones = profile.Zones;
             ClickPacer pacer = _pacer;
+            ZonePriority priority = _priority;
+            if (priority.Zones != zones.Count) _priority = priority = new ZonePriority(zones.Count);
             bool running = _running;
 
             if (running) running = !CheckPanic(config, clock.Elapsed.TotalMilliseconds);
@@ -156,13 +165,8 @@ namespace ClickPorColor
             bool preview = clock.Elapsed.TotalMilliseconds - lastPreview >= PreviewEveryMs;
             if (preview) lastPreview = clock.Elapsed.TotalMilliseconds;
 
-            var status = new EngineStatus();
-            var present = new bool[ZoneCount];
-            for (int i = 0; i < ZoneCount; i++)
-            {
-                status.Zones[i] = watchers[i].Look(config, zones[i], _status.Zones[i], preview);
-                present[i] = status.Zones[i].ColorPresent;
-            }
+            var status = new EngineStatus { Zones = Look(config, preview) };
+            bool[] present = status.Zones.Select(z => z.ColorPresent).ToArray();
 
             int permission = profile.Mode == ClickMode.HoldKey ? profile.HoldKey : 0;
             bool buttonHeld = _listener.TakeActivity(permission) | Mouse.IsButtonHeld(permission);
@@ -177,7 +181,7 @@ namespace ClickPorColor
                 pacer.InitialDelayMs = profile.InitialDelayMs;
                 pacer.MaxClicks = profile.MaxClicks;
 
-                int active = _priority.Observe(present);
+                int active = priority.Observe(present);
                 status.ActiveZone = active;
                 bool keyOk = profile.Mode == ClickMode.Automatic || IsDown(profile.HoldKey);
                 Point? moveTo = null;
@@ -241,31 +245,40 @@ namespace ClickPorColor
             return false;
         }
 
-        /// <summary>Lee una zona. Guarda entre lecturas la memoria de imagen y la ventana que sigue.</summary>
+        private ZoneStatus[] Look(EngineConfig config, bool refreshPreview)
+        {
+            List<ZoneArea> zones = config.Profile.Zones;
+            while (_watchers.Count < zones.Count) _watchers.Add(new ZoneWatcher());
+
+            var result = new ZoneStatus[zones.Count];
+            var visible = new List<int>();
+            for (int i = 0; i < zones.Count; i++)
+            {
+                result[i] = new ZoneStatus();
+                if (_watchers[i].Locate(config.Profile, zones[i], result[i])) visible.Add(i);
+            }
+
+            Rectangle all = ReadPlan.Together(visible.Select(i => result[i].Area).ToArray());
+            ScreenReader? together = !all.IsEmpty && _together.Read(all) ? _together : null;
+
+            int shown = _previewZone;
+            ZoneStatus? last = shown >= 0 && shown < _status.Zones.Length ? _status.Zones[shown] : null;
+            foreach (int i in visible)
+                _watchers[i].Read(together, zones[i], config.Colors[i], result[i], i == shown, refreshPreview ? null : last);
+            return result;
+        }
+
+        /// <summary>Busca y lee una zona. Guarda entre lecturas la memoria de imagen y la ventana que sigue.</summary>
         private sealed class ZoneWatcher : IDisposable
         {
             private readonly WindowTracker _tracker = new WindowTracker();
-            private readonly ScreenReader _reader = new ScreenReader();
+            private readonly ScreenReader _own = new ScreenReader();
+            private int[] _pixels = new int[0];
 
-            public ZoneStatus Look(EngineConfig config, ZoneArea zone, ZoneStatus last, bool refreshPreview)
+            /// <summary>Averigua dónde está ahora la zona. Devuelve false, con el motivo, si no se puede leer.</summary>
+            public bool Locate(Profile profile, ZoneArea zone, ZoneStatus status)
             {
-                var status = new ZoneStatus();
-                if (!zone.Exists || !Read(config, zone, status)) return status;
-                if (refreshPreview || last.Preview == null)
-                {
-                    BuildPreview(_reader.Pixels, status.Area.Size, status);
-                }
-                else
-                {
-                    status.Preview = last.Preview;
-                    status.PreviewSize = last.PreviewSize;
-                }
-                return status;
-            }
-
-            private bool Read(EngineConfig config, ZoneArea zone, ZoneStatus status)
-            {
-                Profile profile = config.Profile;
+                if (!zone.Exists) return false;
                 var area = new Rectangle(zone.X, zone.Y, zone.Width, zone.Height);
                 if (profile.FollowWindow && zone.Window != null)
                 {
@@ -290,18 +303,38 @@ namespace ClickPorColor
                     status.Problem = "La tapa la ventana de Click: apártala.";
                     return false;
                 }
-                if (!_reader.Read(area))
-                {
-                    status.Problem = "No se puede leer la pantalla.";
-                    return false;
-                }
-
-                status.Fraction = ColorMatch.Fraction(_reader.Pixels, _reader.Pixels.Length, config.Colors, profile.Tolerance);
-                status.ColorPresent = config.Colors.Length > 0 && status.Fraction * 100 >= profile.MinPercent;
                 return true;
             }
 
-            public void Dispose() => _reader.Dispose();
+            /// <param name="together">Captura que ya incluye esta zona, o null para leerla aparte.</param>
+            /// <param name="last">Lectura anterior de la que se puede aprovechar la imagen, o null.</param>
+            public void Read(ScreenReader? together, ZoneArea zone, int[] colors, ZoneStatus status, bool preview, ZoneStatus? last)
+            {
+                if (together == null && !_own.Read(status.Area))
+                {
+                    status.Problem = "No se puede leer la pantalla.";
+                    return;
+                }
+                int count = status.Area.Width * status.Area.Height;
+                if (_pixels.Length != count) _pixels = new int[count];
+                (together ?? _own).CopyTo(_pixels, status.Area);
+
+                status.Fraction = ColorMatch.Fraction(_pixels, count, colors, zone.Tolerance);
+                status.ColorPresent = colors.Length > 0 && status.Fraction * 100 >= zone.MinPercent;
+
+                if (!preview) return;
+                if (last?.Preview == null)
+                {
+                    BuildPreview(_pixels, status.Area.Size, status);
+                }
+                else
+                {
+                    status.Preview = last.Preview;
+                    status.PreviewSize = last.PreviewSize;
+                }
+            }
+
+            public void Dispose() => _own.Dispose();
         }
 
         private static bool CoveredByUs(Rectangle z)

@@ -401,11 +401,11 @@ public class SettingsTests : IDisposable
     public void Guarda_y_recupera_varios_perfiles()
     {
         var settings = AppSettings.Load(_path);
-        settings.Current.Colors.Add("#FFD700");
-        settings.Current.Zone2.X = -1200;
-        settings.Current.Zone2.Window = new WindowRef { Process = "juego", Title = "Ñandú & <co>" };
+        for (int i = 0; i < 12; i++)
+            settings.Current.Zones.Add(new ZoneArea { X = -1200 + i, Width = 5, Height = 5, Tolerance = i, Colors = { ColorMatch.ToHex(i) } });
+        settings.Current.Zones[1].Window = new WindowRef { Process = "juego", Title = "Ñandú & <co>" };
         settings.Profiles.Add(settings.Current.Copy("Otro"));
-        settings.Profiles[1].Colors.Add("#00FF00");
+        settings.Profiles[1].Zones[0].Colors.Add("#00FF00");
         settings.CurrentProfile = "Otro";
         settings.Save(_path);
         settings.Save(_path);
@@ -413,10 +413,11 @@ public class SettingsTests : IDisposable
         var loaded = AppSettings.Load(_path);
         Assert.Equal(2, loaded.Profiles.Count);
         Assert.Equal("Otro", loaded.Current.Name);
-        Assert.Equal(new[] { "#FFD700" }, loaded.Profiles[0].Colors);
-        Assert.Equal(new[] { "#FFD700", "#00FF00" }, loaded.Profiles[1].Colors);
-        Assert.Equal(-1200, loaded.Current.Zone2.X);
-        Assert.Equal("Ñandú & <co>", loaded.Current.Zone2.Window!.Title);
+        Assert.Equal(new[] { "#000000" }, loaded.Profiles[0].Zones[0].Colors);
+        Assert.Equal(new[] { "#000000", "#00FF00" }, loaded.Current.Zones[0].Colors);
+        Assert.Equal(12, loaded.Current.Zones.Count);
+        Assert.Equal((-1189, 11, "#00000B"), (loaded.Current.Zones[11].X, loaded.Current.Zones[11].Tolerance, loaded.Current.Zones[11].Colors[0]));
+        Assert.Equal("Ñandú & <co>", loaded.Current.Zones[1].Window!.Title);
     }
 
     [Fact]
@@ -443,12 +444,12 @@ public class SettingsTests : IDisposable
         Assert.DoesNotContain("<ZoneX>", File.ReadAllText(_path));
 
         Profile p = AppSettings.Load(_path).Current;
-        ZoneArea z = p.Zone1;
+        ZoneArea z = Assert.Single(p.Zones);
         Assert.Equal((50, 115, 108, 40), (z.X, z.Y, z.Width, z.Height));
         Assert.Equal((true, 140, 240), (z.HasPoint, z.PointX, z.PointY));
         Assert.Equal("Diana", z.Window!.Title);
         Assert.True(p.FollowWindow);
-        Assert.False(p.Zone2.Exists);
+        Assert.Equal(new[] { "#FFD700" }, z.Colors);
         Assert.True(p.ReturnMouse);
         Assert.Equal((500, 4000), (p.StillMs, p.KeyboardStillMs));
     }
@@ -456,10 +457,39 @@ public class SettingsTests : IDisposable
     [Fact]
     public void Corrige_valores_imposibles()
     {
-        var p = new Profile { IntervalMs = 0, Tolerance = 900, MinPercent = 0, Colors = { "azul", "#FFD700" } };
+        var p = new Profile { IntervalMs = 0, Zones = { new ZoneArea { Tolerance = 900, MinPercent = 0, Colors = { "azul", "#FFD700" } } } };
         p.Normalize();
-        Assert.Equal((10, 100, 1), (p.IntervalMs, p.Tolerance, p.MinPercent));
-        Assert.Equal(new[] { "#FFD700" }, p.Colors);
+        ZoneArea z = p.Zones[0];
+        Assert.Equal((10, 100, 1), (p.IntervalMs, z.Tolerance, z.MinPercent));
+        Assert.Equal(new[] { "#FFD700" }, z.Colors);
+    }
+
+    [Fact]
+    public void Las_dos_zonas_de_la_version_1_4_conservan_orden_punto_y_colores()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        File.WriteAllText(_path, @"<?xml version=""1.0""?><AppSettings><Profiles><Profile><Name>A</Name>
+            <Zone1><X>40</X><Y>128</Y><Width>91</Width><Height>35</Height><HasPoint>true</HasPoint><PointX>80</PointX><PointY>230</PointY></Zone1>
+            <Zone2><X>170</X><Y>128</Y><Width>91</Width><Height>35</Height><HasPoint>false</HasPoint></Zone2>
+            <Colors><string>#FFD700</string><string>#FFAA00</string></Colors><Tolerance>22</Tolerance><MinPercent>40</MinPercent>
+            </Profile><Profile><Name>B</Name><Zone1><Width>0</Width></Zone1><Zone2><Width>0</Width></Zone2>
+            <Colors><string>#123456</string></Colors></Profile></Profiles><CurrentProfile>A</CurrentProfile></AppSettings>");
+
+        AppSettings.Load(_path).Save(_path);
+        string saved = File.ReadAllText(_path);
+        Assert.DoesNotContain("<Zone1", saved);
+        Assert.DoesNotContain("<Tolerance>-1", saved);
+
+        AppSettings settings = AppSettings.Load(_path);
+        Assert.Equal(new[] { 40, 170 }, settings.Current.Zones.Select(z => z.X));
+        Assert.Equal((true, 80, 230), (settings.Current.Zones[0].HasPoint, settings.Current.Zones[0].PointX, settings.Current.Zones[0].PointY));
+        Assert.All(settings.Current.Zones, z =>
+        {
+            Assert.Equal(new[] { "#FFD700", "#FFAA00" }, z.Colors);
+            Assert.Equal((22, 40), (z.Tolerance, z.MinPercent));
+        });
+        // Había colores, pero ninguna zona: no se pierden.
+        Assert.Equal(new[] { "#123456" }, Assert.Single(settings.Profiles[1].Zones).Colors);
     }
 }
 
@@ -475,5 +505,36 @@ public class ClickTimingTests
         int phase = ClickTiming.PhaseMs(interval, twice);
         Assert.Equal(expected, phase);
         Assert.True(phase * (twice ? 5 : 3) < interval);
+    }
+}
+
+public class ManyZonesTests
+{
+    [Fact]
+    public void Con_muchas_zonas_manda_la_primera_que_tenga_su_color()
+    {
+        var priority = new ZonePriority(20);
+        int Look(params int[] with)
+        {
+            var present = new bool[20];
+            foreach (int i in with) present[i] = true;
+            priority.Observe(present);
+            return priority.Observe(present);
+        }
+        Assert.Equal(7, Look(7, 13, 19));
+        Assert.Equal(19, Look(19));
+        Assert.Equal(0, Look(0, 19));
+        Assert.Equal(ZonePriority.None, Look());
+    }
+
+    [Fact]
+    public void Lee_de_una_vez_las_zonas_cercanas_y_aparte_las_lejanas()
+    {
+        var near = new[] { new Rectangle(100, 100, 40, 40), new Rectangle(500, 300, 40, 40) };
+        Assert.Equal(new Rectangle(100, 100, 440, 240), ReadPlan.Together(near));
+        var far = new[] { new Rectangle(0, 0, 40, 40), new Rectangle(1800, 1000, 40, 40) };
+        Assert.Equal(Rectangle.Empty, ReadPlan.Together(far));
+        Assert.Equal(new Rectangle(0, 0, 1840, 1040), ReadPlan.Together(Enumerable.Repeat(far, 5).SelectMany(r => r).ToArray()));
+        Assert.Equal(Rectangle.Empty, ReadPlan.Together(new[] { new Rectangle(0, 0, 9, 9) }));
     }
 }

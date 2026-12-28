@@ -1,16 +1,17 @@
 # Click por color
 
-Programa para Windows que vigila una o dos zonas de la pantalla y hace clic mientras aparece en ellas
-el color que tú elijas. Cuando el color desaparece, deja de hacer clic.
+Programa para Windows que vigila todas las zonas de la pantalla que quieras, cada una con sus propios colores,
+y hace clic mientras aparecen. Cuando el color desaparece, deja de hacer clic.
 
 ## Usarlo
 
 Descarga [`Click.exe`](Click.exe) y ábrelo. No hay que instalar nada (Windows 10 u 11).
 Como no lleva firma digital, la primera vez Windows puede avisar: **Más información → Ejecutar de todas formas**.
 
-1. **Elegir zona 1**: arrastra un recuadro sobre lo que quieres vigilar. **Elegir zona 2** es opcional.
-2. **Cuentagotas**: espera a que aparezca el color (por ejemplo, el amarillo), pulsa el botón y haz clic sobre él.
-3. **Punto 1** y **Punto 2**: haz clic donde el programa tiene que pulsar para cada zona.
+1. **Añadir zona**: arrastra un recuadro sobre lo que quieres vigilar. Repítelo para tener tantas como quieras.
+2. Elige una zona en la lista y dile qué busca. **Añadir color**: espera a que aparezca (por ejemplo, el amarillo),
+   pulsa el botón y haz clic sobre él. Cada zona tiene sus colores, su tolerancia y su mínimo, y puede llevar varios colores.
+3. **Marcar punto**: haz clic donde el programa tiene que pulsar para esa zona.
    Después de cada clic el ratón vuelve a donde lo tenías; se puede desactivar.
    Mientras muevas el ratón o tengas un botón pulsado, Click espera: actúa cuando lleva medio segundo quieto.
    Si tocas el teclado, espera a que lleves 4 segundos sin escribir (solo mira cuándo, no qué tecla).
@@ -18,20 +19,15 @@ Como no lleva firma digital, la primera vez Windows puede avisar: **Más informa
 4. Pon cada cuántos milisegundos quieres un clic (1000 = uno por segundo).
 5. Pulsa **Iniciar** o **F6**. Cada zona queda rodeada por un marco mientras Click está en marcha; al pararlo, desaparece.
 
-## Prioridad entre las dos zonas
+## Prioridad entre las zonas
 
-La zona 1 manda siempre. Se decide de nuevo en cada lectura, unas 50 veces por segundo:
+Manda la de más arriba en la lista. Si varias tienen su color a la vez, se pulsa solo la primera; las demás esperan
+a que lo pierda. Se decide de nuevo en cada lectura, así que si una zona de más arriba recupera su color, vuelve a ella
+enseguida. El orden se cambia con **Subir** y **Bajar**.
 
-| Zona 1 | Zona 2 | Hace clic en |
-|---|---|---|
-| con color | con color | zona 1 |
-| con color | sin color | zona 1 |
-| sin color | con color | zona 2 |
-| sin color | sin color | ninguna |
-
-Si la zona 1 recupera el color mientras se pulsa la 2, vuelve a la 1 enseguida. Si la zona 1 no se puede leer
-(su programa está minimizado, por ejemplo), cuenta como «sin color» y la ventana lo avisa.
-Las dos zonas comparten colores, tolerancia, ritmo, modo y teclas.
+Si una zona no se puede leer (su programa está minimizado, por ejemplo), cuenta como «sin color» y la ventana lo avisa.
+Todas comparten el ritmo, el modo y las teclas. Al actualizar desde una versión con dos zonas, las dos conservan
+los colores que tenían.
 
 ## Teclas
 

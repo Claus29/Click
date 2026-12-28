@@ -23,13 +23,17 @@ namespace ClickPorColor.Core
         public WindowRef Copy() => (WindowRef)MemberwiseClone();
     }
 
-    /// <summary>Un recuadro vigilado y el punto donde se pulsa cuando tiene el color.</summary>
+    /// <summary>Un recuadro vigilado, los colores que se buscan en él y el punto donde se pulsa cuando aparecen.</summary>
     public class ZoneArea
     {
         public int X, Y, Width, Height;
         public WindowRef? Window;
         public bool HasPoint;
         public int PointX, PointY;
+
+        public List<string> Colors = new List<string>();
+        public int Tolerance = 15;
+        public int MinPercent = 50;
 
         [XmlIgnore]
         public bool Exists => Width > 0 && Height > 0;
@@ -38,7 +42,15 @@ namespace ClickPorColor.Core
         {
             var copy = (ZoneArea)MemberwiseClone();
             copy.Window = Window?.Copy();
+            copy.Colors = new List<string>(Colors);
             return copy;
+        }
+
+        public void Normalize()
+        {
+            Tolerance = Limits.Clamp(Tolerance, 0, 100);
+            MinPercent = Limits.Clamp(MinPercent, 1, 100);
+            Colors = Colors.Where(c => ColorMatch.TryParse(c, out _)).Distinct().ToList();
         }
     }
 
@@ -46,14 +58,9 @@ namespace ClickPorColor.Core
     {
         public string Name = "Perfil 1";
 
-        /// <summary>La zona 1 manda sobre la 2. La 2 es opcional.</summary>
-        public ZoneArea Zone1 = new ZoneArea();
-        public ZoneArea Zone2 = new ZoneArea();
+        /// <summary>Todas las que se quieran, por orden de prioridad: cada una manda sobre las siguientes.</summary>
+        public List<ZoneArea> Zones = new List<ZoneArea>();
         public bool FollowWindow;
-
-        public List<string> Colors = new List<string>();
-        public int Tolerance = 15;
-        public int MinPercent = 50;
 
         public ClickTarget Target = ClickTarget.FixedPoint;
         public ClickButton Button = ClickButton.Left;
@@ -72,31 +79,31 @@ namespace ClickPorColor.Core
         public int InitialDelayMs;
         public int MaxClicks;
 
-        // Perfiles de la versión 1.0, con una sola zona: se leen y pasan a ser la zona 1.
-        // Al valer lo mismo que su DefaultValue, no se vuelven a escribir.
+        // Perfiles hasta la versión 1.4, con dos zonas y los mismos colores para las dos: se leen y pasan a Zones.
+        // Lo que está vacío o vale lo mismo que su DefaultValue no se vuelve a escribir.
+        public ZoneArea? Zone1, Zone2;
+        public List<string>? Colors;
+        [DefaultValue(-1)] public int Tolerance = -1, MinPercent = -1;
+
+        // Perfiles de la versión 1.0, con una sola zona.
         [DefaultValue(0)] public int ZoneX, ZoneY, ZoneWidth, ZoneHeight, PointX, PointY;
         [DefaultValue(false)] public bool HasPoint;
         public WindowRef? Window;
-
-        /// <summary>Por orden de prioridad.</summary>
-        [XmlIgnore]
-        public ZoneArea[] Zones => new[] { Zone1, Zone2 };
 
         public Profile Copy(string name)
         {
             var copy = (Profile)MemberwiseClone();
             copy.Name = name;
-            copy.Colors = new List<string>(Colors);
-            copy.Zone1 = Zone1.Copy();
-            copy.Zone2 = Zone2.Copy();
+            copy.Zones = Zones.Select(z => z.Copy()).ToList();
             return copy;
         }
 
-        private void MigrateSingleZone()
+        private void MigrateOldZones()
         {
-            if (!Zone1.Exists && ZoneWidth > 0 && ZoneHeight > 0)
+            ZoneArea first = Zone1 ?? new ZoneArea();
+            if (!first.Exists && ZoneWidth > 0 && ZoneHeight > 0)
             {
-                Zone1 = new ZoneArea
+                first = new ZoneArea
                 {
                     X = ZoneX, Y = ZoneY, Width = ZoneWidth, Height = ZoneHeight, Window = Window,
                     HasPoint = HasPoint, PointX = PointX, PointY = PointY
@@ -105,23 +112,33 @@ namespace ClickPorColor.Core
             ZoneX = ZoneY = ZoneWidth = ZoneHeight = PointX = PointY = 0;
             HasPoint = false;
             Window = null;
+
+            var old = new[] { first, Zone2 ?? new ZoneArea() }.Where(z => z.Exists).ToList();
+            // Si ya había colores pero ninguna zona, se conservan en una por elegir.
+            if (old.Count == 0 && Zones.Count == 0 && Colors?.Count > 0) old.Add(first);
+            foreach (ZoneArea zone in old)
+            {
+                if (Colors != null) zone.Colors = new List<string>(Colors);
+                if (Tolerance >= 0) zone.Tolerance = Tolerance;
+                if (MinPercent >= 0) zone.MinPercent = MinPercent;
+                Zones.Add(zone);
+            }
+            Zone1 = Zone2 = null;
+            Colors = null;
+            Tolerance = MinPercent = -1;
         }
 
         /// <summary>Corrige valores imposibles (por ejemplo, de un archivo editado a mano).</summary>
         public void Normalize()
         {
-            MigrateSingleZone();
-            Tolerance = Clamp(Tolerance, 0, 100);
-            MinPercent = Clamp(MinPercent, 1, 100);
-            IntervalMs = Clamp(IntervalMs, Limits.MinInterval, Limits.MaxInterval);
-            InitialDelayMs = Clamp(InitialDelayMs, 0, Limits.MaxInterval);
-            StillMs = Clamp(StillMs, 0, Limits.MaxStill);
-            KeyboardStillMs = Clamp(KeyboardStillMs, 0, Limits.MaxStill);
-            MaxClicks = Clamp(MaxClicks, 0, Limits.MaxClicks);
-            Colors = Colors.Where(c => ColorMatch.TryParse(c, out _)).Distinct().ToList();
+            MigrateOldZones();
+            foreach (ZoneArea zone in Zones) zone.Normalize();
+            IntervalMs = Limits.Clamp(IntervalMs, Limits.MinInterval, Limits.MaxInterval);
+            InitialDelayMs = Limits.Clamp(InitialDelayMs, 0, Limits.MaxInterval);
+            StillMs = Limits.Clamp(StillMs, 0, Limits.MaxStill);
+            KeyboardStillMs = Limits.Clamp(KeyboardStillMs, 0, Limits.MaxStill);
+            MaxClicks = Limits.Clamp(MaxClicks, 0, Limits.MaxClicks);
         }
-
-        private static int Clamp(int value, int min, int max) => Math.Max(min, Math.Min(max, value));
     }
 
     public static class Limits
@@ -130,6 +147,8 @@ namespace ClickPorColor.Core
         public const int MaxInterval = 3600000;
         public const int MaxClicks = 1000000;
         public const int MaxStill = 60000;
+
+        public static int Clamp(int value, int min, int max) => Math.Max(min, Math.Min(max, value));
     }
 
     /// <summary>Códigos de tecla de Windows usados como valores por defecto.</summary>

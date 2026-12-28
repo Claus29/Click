@@ -15,6 +15,8 @@ namespace ClickPorColor.Core
 
         private readonly int[] _with, _without;
 
+        public int Zones => _with.Length;
+
         public ZonePriority(int zones)
         {
             _with = new int[zones];

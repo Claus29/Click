@@ -54,7 +54,9 @@ namespace ClickPorColor.UI
         }
 
         /// <summary>Tarjeta blanca con título y filas una debajo de otra.</summary>
-        public static Control Section(string title, params Control[] rows)
+        public static Control Section(string title, params Control[] rows) => Section(new Label { Text = title }, rows);
+
+        public static Control Section(Label title, params Control[] rows)
         {
             var card = new TableLayoutPanel
             {
@@ -63,11 +65,10 @@ namespace ClickPorColor.UI
                 Dock = DockStyle.Fill
             };
             card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            card.Controls.Add(new Label
-            {
-                Text = title, AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold),
-                Margin = new Padding(0, 0, 0, 4)
-            });
+            title.AutoSize = true;
+            title.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            title.Margin = new Padding(0, 0, 0, 4);
+            card.Controls.Add(title);
             card.Controls.AddRange(rows);
             return card;
         }

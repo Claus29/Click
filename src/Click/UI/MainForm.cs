@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -17,7 +18,7 @@ namespace ClickPorColor.UI
         private readonly string _settingsPath;
         private readonly AppSettings _settings;
         private readonly Engine _engine;
-        private readonly ZoneFrame[] _frames = { new ZoneFrame(1), new ZoneFrame(2) };
+        private readonly List<ZoneFrame> _frames = new List<ZoneFrame>();
         private readonly System.Windows.Forms.Timer _refresh = new System.Windows.Forms.Timer { Interval = 60 };
         private readonly System.Windows.Forms.Timer _saveLater = new System.Windows.Forms.Timer { Interval = 800 };
         private bool _loading;
@@ -40,22 +41,26 @@ namespace ClickPorColor.UI
         private readonly ComboBox _profiles = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Margin = new Padding(0, 4, 8, 3) };
 
         // Zonas
-        private readonly ZonePanel[] _zones = { new ZonePanel(1), new ZonePanel(2) };
+        private readonly ZoneList _zoneList = new ZoneList { Size = new Size(358, 112), Margin = new Padding(0, 0, 0, 4) };
+        private readonly Button _addZone = Theme.Button("Añadir zona", true);
+        private readonly Button _zoneUp = Theme.Button("Subir"), _zoneDown = Theme.Button("Bajar"), _removeZone = Theme.Button("Quitar");
         private readonly CheckBox _follow = new CheckBox { Text = "Cada zona sigue a la ventana de su programa", AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
 
-        // Colores
-        private readonly Button _pickColor = Theme.Button("Cuentagotas", true);
+        // La zona elegida en la lista
+        private readonly Label _zoneTitle = new Label();
+        private readonly ZonePanel _zonePanel = new ZonePanel();
+        private readonly Button _pickPoint = Theme.Button("Marcar punto");
+        private readonly Label _pointText = Theme.Label("", true);
+        private readonly Button _pickColor = Theme.Button("Añadir color", true);
         private readonly Button _typeColor = Theme.Button("Escribir código");
-        private readonly FlowLayoutPanel _colors = new FlowLayoutPanel { AutoSize = false, Size = new Size(340, 64), AutoScroll = true, Margin = new Padding(0, 4, 0, 4) };
+        private readonly FlowLayoutPanel _colors = new FlowLayoutPanel { AutoSize = false, Size = new Size(358, 58), AutoScroll = true, Margin = new Padding(0, 2, 0, 2) };
         private readonly NumericUpDown _tolerance = Number(0, 100);
         private readonly NumericUpDown _minPercent = Number(1, 100);
 
         // Clic
-        private readonly RadioButton _targetPoint = Radio("En un punto fijo para cada zona");
-        private readonly RadioButton _targetCenter = Radio("En el centro de la zona");
+        private readonly RadioButton _targetPoint = Radio("En el punto de cada zona");
+        private readonly RadioButton _targetCenter = Radio("En el centro de cada zona");
         private readonly RadioButton _targetCursor = Radio("Donde esté el ratón");
-        private readonly Button[] _pickPoint = { Theme.Button("Punto 1", true), Theme.Button("Punto 2", true) };
-        private readonly Label[] _pointText = { Theme.Label("", true), Theme.Label("", true) };
         private readonly ComboBox _button = Choice(100, "Izquierdo", "Derecho");
         private readonly ComboBox _double = Choice(90, "Simple", "Doble");
 
@@ -78,6 +83,8 @@ namespace ClickPorColor.UI
         private readonly Label _keysWarning = new Label { AutoSize = true, MaximumSize = new Size(340, 0), ForeColor = Theme.Warning, Visible = false, Margin = new Padding(0, 4, 0, 0) };
 
         private Profile Current => _settings.Current;
+        private int SelectedIndex => _zoneList.SelectedIndex;
+        private ZoneArea? Selected => SelectedIndex >= 0 && SelectedIndex < Current.Zones.Count ? Current.Zones[SelectedIndex] : null;
 
         public MainForm(string settingsPath, bool justUpdated)
         {
@@ -171,14 +178,13 @@ namespace ClickPorColor.UI
             topRow.Controls.Add(profileRow);
             topRow.Controls.Add(_updateButton);
 
-            Control zone = Theme.Section("1. Zonas que se vigilan",
-                Theme.Label("Si las dos tienen el color, se pulsa siempre la zona 1.", true),
-                Theme.Row(_zones[0], _zones[1]), _follow);
-            Control colors = Theme.Section("2. Colores que activan el clic",
-                Theme.Row(_pickColor, _typeColor), _colors,
+            Control zones = Theme.Section("1. Zonas: la de más arriba manda",
+                _zoneList, Theme.Row(_addZone, _zoneUp, _zoneDown, _removeZone));
+            Control zone = Theme.Section(_zoneTitle, _zonePanel,
+                Theme.Row(_pickColor, _typeColor), _colors, Theme.Row(_pickPoint, _pointText),
                 Theme.Row(Theme.Label("Tolerancia"), _tolerance, Theme.Label("%     Mínimo de la zona"), _minPercent, Theme.Label("%")));
             Control click = Theme.Section("3. Dónde y cómo hace clic",
-                _targetPoint, Theme.Row(_pickPoint[0], _pointText[0], _pickPoint[1], _pointText[1]), Theme.Row(_targetCenter, _targetCursor),
+                _targetPoint, Theme.Row(_targetCenter, _targetCursor), _follow,
                 Theme.Row(Theme.Label("Botón"), _button, Theme.Label("Clic"), _double), _returnMouse,
                 Theme.Row(Theme.Label("Esperar sin tocar ratón"), _still, Theme.Label("ms, teclado"), _keyboardStill, Theme.Label("ms")));
             Control pace = Theme.Section("4. Ritmo",
@@ -194,7 +200,7 @@ namespace ClickPorColor.UI
             GroupRadios(_targetPoint, _targetCenter, _targetCursor);
             GroupRadios(_automatic, _holdMode);
 
-            TableLayoutPanel left = Column(zone, colors), right = Column(click, pace, mode);
+            TableLayoutPanel left = Column(zones, zone), right = Column(click, pace, mode);
             right.Margin = new Padding(10, 0, 0, 0);
 
             var root = new TableLayoutPanel
@@ -254,13 +260,13 @@ namespace ClickPorColor.UI
                 SaveSoon();
             };
 
-            for (int i = 0; i < _zones.Length; i++)
-            {
-                int index = i;
-                _zones[i].Pick.Click += (s, e) => PickZone(index);
-                _zones[i].Remove.Click += (s, e) => RemoveZone(index);
-                _pickPoint[i].Click += (s, e) => PickPoint(index);
-            }
+            _zoneList.SelectedIndexChanged += (s, e) => { if (!_loading) ShowSelectedZone(); };
+            _addZone.Click += (s, e) => AddZone();
+            _zoneUp.Click += (s, e) => MoveZone(-1);
+            _zoneDown.Click += (s, e) => MoveZone(1);
+            _removeZone.Click += (s, e) => RemoveZone();
+            _zonePanel.Pick.Click += (s, e) => PickZone();
+            _pickPoint.Click += (s, e) => PickPoint();
             _pickColor.Click += (s, e) => PickColor();
             _typeColor.Click += (s, e) => TypeColor();
             _follow.CheckedChanged += (s, e) => { if (!_loading) SetFollow(_follow.Checked); };
@@ -293,8 +299,6 @@ namespace ClickPorColor.UI
             _loading = true;
             Profile p = Current;
             _follow.Checked = p.FollowWindow;
-            _tolerance.Value = p.Tolerance;
-            _minPercent.Value = p.MinPercent;
             _targetPoint.Checked = p.Target == ClickTarget.FixedPoint;
             _targetCenter.Checked = p.Target == ClickTarget.ZoneCenter;
             _targetCursor.Checked = p.Target == ClickTarget.Cursor;
@@ -312,16 +316,54 @@ namespace ClickPorColor.UI
             KeyChoice.Select(_toggleKey, _settings.ToggleKey);
             KeyChoice.Select(_stopKey, _settings.StopKey);
             _loading = false;
-            ShowColors();
+            ShowZones(0);
+        }
+
+        /// <summary>Pone al día la lista después de cambiar las zonas y elige una.</summary>
+        private void ShowZones(int selected)
+        {
+            _loading = true;
+            _zoneList.ShowZones(Current.Zones, selected);
+            _loading = false;
+            ShowSelectedZone();
             Apply();
+        }
+
+        private void ShowSelectedZone()
+        {
+            ZoneArea? zone = Selected;
+            _engine.PreviewZone = SelectedIndex;
+            _zoneTitle.Text = zone == null ? "2. Añade una zona para empezar" : "2. Zona " + (SelectedIndex + 1) + ": qué color busca";
+            _loading = true;
+            _tolerance.Value = zone?.Tolerance ?? new ZoneArea().Tolerance;
+            _minPercent.Value = zone?.MinPercent ?? new ZoneArea().MinPercent;
+            _loading = false;
+            ShowColors();
+            ShowZoneTexts();
+        }
+
+        private void ShowZoneTexts()
+        {
+            ZoneArea? zone = Selected;
+            _zonePanel.ShowZone(zone);
+            _pointText.Text = zone == null ? "" : Current.Target != ClickTarget.FixedPoint ? "No hace falta: ver el apartado 3"
+                : zone.HasPoint ? "Hace clic en " + zone.PointX + ", " + zone.PointY : "Falta marcar dónde hace clic";
+            foreach (Control control in new Control[] { _zonePanel.Pick, _pickColor, _typeColor, _tolerance, _minPercent, _removeZone })
+                control.Enabled = zone != null;
+            _pickPoint.Enabled = zone != null && zone.Exists && Current.Target == ClickTarget.FixedPoint;
+            _zoneUp.Enabled = SelectedIndex > 0;
+            _zoneDown.Enabled = zone != null && SelectedIndex < Current.Zones.Count - 1;
         }
 
         private void ReadControls()
         {
             if (_loading) return;
             Profile p = Current;
-            p.Tolerance = (int)_tolerance.Value;
-            p.MinPercent = (int)_minPercent.Value;
+            if (Selected is ZoneArea zone)
+            {
+                zone.Tolerance = (int)_tolerance.Value;
+                zone.MinPercent = (int)_minPercent.Value;
+            }
             p.Target = _targetPoint.Checked ? ClickTarget.FixedPoint : _targetCenter.Checked ? ClickTarget.ZoneCenter : ClickTarget.Cursor;
             p.Button = (ClickButton)_button.SelectedIndex;
             p.DoubleClick = _double.SelectedIndex == 1;
@@ -349,14 +391,8 @@ namespace ClickPorColor.UI
             _engine.Configure(new EngineConfig(p, _settings.ToggleKey, _settings.StopKey));
             SaveSoon();
 
-            ZoneArea[] zones = p.Zones;
-            for (int i = 0; i < zones.Length; i++)
-            {
-                _zones[i].ShowZone(zones[i]);
-                _pointText[i].Text = zones[i].HasPoint ? zones[i].PointX + ", " + zones[i].PointY : "Sin marcar";
-                _pickPoint[i].Enabled = p.Target == ClickTarget.FixedPoint && zones[i].Exists;
-            }
-            _follow.Enabled = zones.Any(z => z.Window != null);
+            ShowZoneTexts();
+            _follow.Enabled = p.Zones.Any(z => z.Window != null);
             _still.Enabled = _returnMouse.Enabled = p.Target != ClickTarget.Cursor;
             _holdKey.Enabled = p.Mode == ClickMode.HoldKey;
             double perSecond = 1000.0 / p.IntervalMs;
@@ -368,11 +404,11 @@ namespace ClickPorColor.UI
         {
             _colors.SuspendLayout();
             foreach (Control old in _colors.Controls.Cast<Control>().ToArray()) old.Dispose();
-            if (Current.Colors.Count == 0) _colors.Controls.Add(Theme.Label("Ningún color todavía.", true));
-            foreach (string hex in Current.Colors.ToArray())
+            ZoneArea? zone = Selected;
+            if (zone != null && zone.Colors.Count == 0) _colors.Controls.Add(Theme.Label("Ningún color todavía: añade el que activa el clic.", true));
+            foreach (string hex in zone?.Colors.ToArray() ?? new string[0])
             {
-                ColorMatch.TryParse(hex, out int rgb);
-                Color color = Color.FromArgb(255, Color.FromArgb(rgb));
+                Color color = ZoneList.Swatch(hex);
                 // El texto va en negro o blanco según lo claro que sea el fondo.
                 bool light = color.R * 299 + color.G * 587 + color.B * 114 > 140000;
                 Button chip = Theme.Button(hex + "  ×");
@@ -382,10 +418,9 @@ namespace ClickPorColor.UI
                 chip.Margin = new Padding(0, 0, 6, 4);
                 chip.Click += (s, e) =>
                 {
-                    Current.Colors.Remove(hex);
+                    zone!.Colors.Remove(hex);
                     // El botón no puede destruirse dentro de su propio clic.
-                    BeginInvoke(new Action(ShowColors));
-                    Apply();
+                    BeginInvoke(new Action(() => ShowZones(SelectedIndex)));
                 };
                 _colors.Controls.Add(chip);
             }
@@ -395,10 +430,9 @@ namespace ClickPorColor.UI
         private void AddColor(int rgb)
         {
             string hex = ColorMatch.ToHex(rgb);
-            if (Current.Colors.Contains(hex)) return;
-            Current.Colors.Add(hex);
-            ShowColors();
-            Apply();
+            if (!(Selected is ZoneArea zone) || zone.Colors.Contains(hex)) return;
+            zone.Colors.Add(hex);
+            ShowZones(SelectedIndex);
         }
 
         // ---------- Elegir sobre la pantalla ----------
@@ -432,43 +466,78 @@ namespace ClickPorColor.UI
             }
         }
 
-        private void PickZone(int index) => Pick(PickMode.Zone, index, picker =>
+        private void AddZone() => Pick(PickMode.Zone, Current.Zones.Count, picker =>
         {
-            ZoneArea zone = Current.Zones[index];
+            var zone = new ZoneArea();
+            Place(zone, picker.PickedZone);
+            Current.Zones.Add(zone);
+            ShowZones(Current.Zones.Count - 1);
+        });
+
+        private void PickZone()
+        {
+            int index = SelectedIndex;
+            if (index < 0) return;
+            Pick(PickMode.Zone, index, picker =>
+            {
+                Place(Current.Zones[index], picker.PickedZone);
+                ShowZones(index);
+            });
+        }
+
+        private void Place(ZoneArea zone, Rectangle z)
+        {
             // El punto fijo se guarda relativo a la posición anterior de la ventana: hay que ponerlo al día.
             Point offset = CurrentOffset(zone);
             zone.PointX += offset.X;
             zone.PointY += offset.Y;
-            Rectangle z = picker.PickedZone;
             zone.X = z.X;
             zone.Y = z.Y;
             zone.Width = z.Width;
             zone.Height = z.Height;
             zone.Window = Native.Windows.Describe(new Point(z.X + z.Width / 2, z.Y + z.Height / 2));
-            Apply();
-        });
-
-        private void RemoveZone(int index)
-        {
-            _engine.Stop();
-            ZoneArea zone = Current.Zones[index];
-            zone.Width = zone.Height = 0;
-            zone.HasPoint = false;
-            zone.Window = null;
-            Apply();
         }
 
-        private void PickColor() => Pick(PickMode.Color, 0, picker => AddColor(picker.PickedColor));
-
-        private void PickPoint(int index) => Pick(PickMode.Point, index, picker =>
+        private void RemoveZone()
         {
-            ZoneArea zone = Current.Zones[index];
-            Point offset = CurrentOffset(zone);
-            zone.PointX = picker.PickedPoint.X - offset.X;
-            zone.PointY = picker.PickedPoint.Y - offset.Y;
-            zone.HasPoint = true;
-            Apply();
-        });
+            int index = SelectedIndex;
+            if (index < 0) return;
+            if (MessageBox.Show(this, "¿Quitar la zona " + (index + 1) + " con sus colores?", "Click",
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            _engine.Stop();
+            Current.Zones.RemoveAt(index);
+            ShowZones(index);
+        }
+
+        private void MoveZone(int step)
+        {
+            int from = SelectedIndex, to = from + step;
+            List<ZoneArea> zones = Current.Zones;
+            if (from < 0 || to < 0 || to >= zones.Count) return;
+            _engine.Stop();
+            ZoneArea zone = zones[from];
+            zones.RemoveAt(from);
+            zones.Insert(to, zone);
+            ShowZones(to);
+        }
+
+        private void PickColor()
+        {
+            if (Selected != null) Pick(PickMode.Color, SelectedIndex, picker => AddColor(picker.PickedColor));
+        }
+
+        private void PickPoint()
+        {
+            if (!(Selected is ZoneArea zone)) return;
+            Pick(PickMode.Point, SelectedIndex, picker =>
+            {
+                Point offset = CurrentOffset(zone);
+                zone.PointX = picker.PickedPoint.X - offset.X;
+                zone.PointY = picker.PickedPoint.Y - offset.Y;
+                zone.HasPoint = true;
+                Apply();
+            });
+        }
 
         private void TypeColor()
         {
@@ -664,16 +733,16 @@ namespace ClickPorColor.UI
         private string? WhatIsMissing()
         {
             Profile p = Current;
-            if (!p.Zone1.Exists) return "Primero elige la zona 1.";
-            if (p.Colors.Count == 0) return "Primero añade al menos un color que active los clics.";
-            if (p.Target != ClickTarget.FixedPoint) return null;
-            for (int i = 0; i < p.Zones.Length; i++)
+            if (p.Zones.Count == 0) return "Primero añade una zona.";
+            for (int i = 0; i < p.Zones.Count; i++)
             {
                 ZoneArea zone = p.Zones[i];
-                if (!zone.Exists) continue;
-                if (!zone.HasPoint) return "Primero marca el punto " + (i + 1) + ": dónde hay que hacer clic para la zona " + (i + 1) + ".";
+                if (!zone.Exists) return "Primero elige el sitio de la zona " + (i + 1) + ", o quítala.";
+                if (zone.Colors.Count == 0) return "La zona " + (i + 1) + " no tiene ningún color. Elígela en la lista y añade el que activa el clic.";
+                if (p.Target != ClickTarget.FixedPoint) continue;
+                if (!zone.HasPoint) return "Falta marcar el punto de la zona " + (i + 1) + ": dónde hay que hacer clic cuando aparezca su color.";
                 if (PanicCorner.Contains(new Point(zone.PointX, zone.PointY), Engine.ScreenCorners()))
-                    return "El punto " + (i + 1) + " está en la esquina superior izquierda, que sirve para la parada de emergencia. Marca otro.";
+                    return "El punto de la zona " + (i + 1) + " está en la esquina superior izquierda, que sirve para la parada de emergencia. Marca otro.";
             }
             return null;
         }
@@ -694,8 +763,10 @@ namespace ClickPorColor.UI
                 case EngineState.Clicking:
                     color = Theme.Clicking;
                     title = "Haciendo clic en la zona " + (status.ActiveZone + 1);
-                    detail = status.ActiveZone == 0 && status.Zones[1].ColorPresent ? "La zona 2 también tiene el color: espera su turno."
-                        : status.ActiveZone == 1 ? "Si la zona 1 recupera el color, vuelve a ella." : "El color está en la zona.";
+                    string[] others = Enumerable.Range(1, status.Zones.Length).Where(n => n - 1 != status.ActiveZone && status.Zones[n - 1].ColorPresent)
+                        .Select(n => n.ToString()).ToArray();
+                    detail = others.Length > 0 ? "También tienen su color, y esperan turno: " + string.Join(", ", others) + "."
+                        : status.ActiveZone > 0 ? "Si una zona de más arriba recupera su color, pasa a ella." : "Su color está en la zona.";
                     break;
                 case EngineState.WaitingKey:
                     color = Theme.Accent;
@@ -723,7 +794,7 @@ namespace ClickPorColor.UI
                     detail = running ? "Arrancando…" : _engine.StopReason ?? "Pulsa " + KeyChoice.NameOf(_settings.ToggleKey) + " o Iniciar para empezar.";
                     break;
             }
-            // Un problema en una zona se avisa siempre, aunque la otra siga funcionando.
+            // Un problema en una zona se avisa siempre, aunque las otras sigan funcionando.
             int failing = Array.FindIndex(status.Zones, z => z.Problem != null);
             if (status.Problem != null) detail = status.Problem;
             else if (failing >= 0) detail = "Zona " + (failing + 1) + ": " + status.Zones[failing].Problem;
@@ -734,14 +805,23 @@ namespace ClickPorColor.UI
             SetText(_startButton, (running ? "Pausar" : "Iniciar") + " (" + KeyChoice.NameOf(_settings.ToggleKey) + ")");
             if (_banner.BackColor != color) _banner.BackColor = color;
 
-            for (int i = 0; i < _zones.Length; i++)
+            // Justo después de añadir o quitar una zona, el motor puede no haberla leído todavía.
+            ZoneStatus[] zones = p.Zones.Select((z, i) => i < status.Zones.Length ? status.Zones[i] : new ZoneStatus()).ToArray();
+            for (int i = 0; i < zones.Length; i++)
+                _zoneList.ShowReading(i, zones[i], state == EngineState.Clicking && status.ActiveZone == i);
+            _zonePanel.ShowReading(Selected == null ? new ZoneStatus() : zones[SelectedIndex], Selected);
+            if (!_picking) ShowFrames(running ? zones.Select(z => z.Area).ToArray() : new Rectangle[0],
+                state == EngineState.Clicking ? status.ActiveZone : ZonePriority.None);
+        }
+
+        /// <summary>El marco solo se ve en marcha. En verde señala la zona que se está pulsando.</summary>
+        private void ShowFrames(Rectangle[] areas, int clicking)
+        {
+            while (_frames.Count < areas.Length) _frames.Add(new ZoneFrame(_frames.Count + 1));
+            for (int i = 0; i < _frames.Count; i++)
             {
-                ZoneStatus zone = status.Zones[i];
-                _zones[i].ShowReading(zone, p.MinPercent, p.Colors.Count > 0);
-                // El marco solo se ve en marcha. En verde señala la zona que se está pulsando.
-                bool framed = running && p.Zones[i].Exists;
-                Color border = state == EngineState.Clicking && status.ActiveZone == i ? Theme.Clicking : Theme.Accent;
-                if (!_picking) _frames[i].Surround(framed ? zone.Area : Rectangle.Empty, status.Zones[1 - i].Area, border);
+                _frames[i].Surround(i < areas.Length ? areas[i] : Rectangle.Empty,
+                    areas.Where((area, other) => other != i && !area.IsEmpty).ToArray(), i == clicking ? Theme.Clicking : Theme.Accent);
             }
         }
 

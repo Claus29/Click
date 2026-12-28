@@ -159,7 +159,7 @@ namespace ClickPorColor.UI
 
         private string Hint =>
             _mode == PickMode.Zone ? "Arrastra para marcar la zona " + _zoneNumber + "  ·  Esc: cancelar"
-            : _mode == PickMode.Color ? "Haz clic sobre el color que activa los clics  ·  Esc: cancelar"
+            : _mode == PickMode.Color ? "Haz clic sobre el color que activa la zona " + _zoneNumber + "  ·  Esc: cancelar"
             : "Haz clic donde hay que pulsar para la zona " + _zoneNumber + "  ·  Esc: cancelar";
 
         protected override void OnPaint(PaintEventArgs e)

@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Linq;
 using System.Windows.Forms;
 using ClickPorColor.Native;
 
@@ -12,16 +13,17 @@ namespace ClickPorColor.UI
     internal sealed class ZoneFrame : Form
     {
         private const int Gap = 1, Thickness = 3, Around = Gap + Thickness;
-        private static readonly Size NumberSize = new Size(18, 18);
-
         private readonly string _number;
+        private readonly Size _numberSize;
         private readonly Font _font = new Font("Segoe UI", 13f, FontStyle.Bold, GraphicsUnit.Pixel);
-        private Rectangle _zone, _other;
+        private Rectangle _zone;
+        private Rectangle[] _others = new Rectangle[0];
         private IntPtr _lastActive;
 
         public ZoneFrame(int number)
         {
             _number = number.ToString();
+            _numberSize = new Size(_number.Length == 1 ? 18 : 8 + 8 * _number.Length, 18);
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
@@ -43,8 +45,8 @@ namespace ClickPorColor.UI
             }
         }
 
-        /// <summary>Rodea la zona sin tapar la otra. Con una zona vacía, se esconde.</summary>
-        public void Surround(Rectangle zone, Rectangle other, Color color)
+        /// <summary>Rodea la zona sin tapar las otras. Con una zona vacía, se esconde.</summary>
+        public void Surround(Rectangle zone, Rectangle[] others, Color color)
         {
             if (BackColor != color) BackColor = color;
             if (zone.IsEmpty)
@@ -52,13 +54,13 @@ namespace ClickPorColor.UI
                 if (Visible) Hide();
                 return;
             }
-            if (zone != _zone || other != _other)
+            if (zone != _zone || !others.SequenceEqual(_others))
             {
                 var ring = Rectangle.Inflate(zone, Around, Around);
-                var outer = new Rectangle(ring.X, ring.Y - NumberSize.Height, Math.Max(ring.Width, NumberSize.Width), ring.Height + NumberSize.Height);
-                var region = new Region(new Rectangle(0, NumberSize.Height, ring.Width, ring.Height));
-                region.Union(new Rectangle(Point.Empty, NumberSize));
-                foreach (Rectangle keep in new[] { zone, other })
+                var outer = new Rectangle(ring.X, ring.Y - _numberSize.Height, Math.Max(ring.Width, _numberSize.Width), ring.Height + _numberSize.Height);
+                var region = new Region(new Rectangle(0, _numberSize.Height, ring.Width, ring.Height));
+                region.Union(new Rectangle(Point.Empty, _numberSize));
+                foreach (Rectangle keep in others.Concat(new[] { zone }))
                 {
                     if (keep.IsEmpty) continue;
                     Rectangle hole = Rectangle.Inflate(keep, Gap, Gap);
@@ -72,7 +74,7 @@ namespace ClickPorColor.UI
                 old?.Dispose();
                 Bounds = outer;
                 _zone = zone;
-                _other = other;
+                _others = others;
             }
             bool appears = !Visible;
             if (appears) Show();
@@ -85,7 +87,7 @@ namespace ClickPorColor.UI
         }
 
         protected override void OnPaint(PaintEventArgs e) =>
-            TextRenderer.DrawText(e.Graphics, _number, _font, new Rectangle(Point.Empty, NumberSize), Color.White,
+            TextRenderer.DrawText(e.Graphics, _number, _font, new Rectangle(Point.Empty, _numberSize), Color.White,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
         protected override void Dispose(bool disposing)

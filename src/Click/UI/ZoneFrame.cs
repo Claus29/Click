@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 using ClickPorColor.Native;
@@ -16,6 +17,7 @@ namespace ClickPorColor.UI
         private readonly string _number;
         private readonly Font _font = new Font("Segoe UI", 13f, FontStyle.Bold, GraphicsUnit.Pixel);
         private Rectangle _zone, _other;
+        private IntPtr _lastActive;
 
         public ZoneFrame(int number)
         {
@@ -53,7 +55,7 @@ namespace ClickPorColor.UI
             if (zone != _zone || other != _other)
             {
                 var ring = Rectangle.Inflate(zone, Around, Around);
-                var outer = new Rectangle(ring.X, ring.Y - NumberSize.Height, System.Math.Max(ring.Width, NumberSize.Width), ring.Height + NumberSize.Height);
+                var outer = new Rectangle(ring.X, ring.Y - NumberSize.Height, Math.Max(ring.Width, NumberSize.Width), ring.Height + NumberSize.Height);
                 var region = new Region(new Rectangle(0, NumberSize.Height, ring.Width, ring.Height));
                 region.Union(new Rectangle(Point.Empty, NumberSize));
                 foreach (Rectangle keep in new[] { zone, other })
@@ -72,7 +74,14 @@ namespace ClickPorColor.UI
                 _zone = zone;
                 _other = other;
             }
-            if (!Visible) Show();
+            bool appears = !Visible;
+            if (appears) Show();
+
+            // Algunos programas (sobre todo juegos) se ponen por encima de todo al activarse.
+            IntPtr active = Win32.GetForegroundWindow();
+            if (appears || active != _lastActive)
+                Win32.SetWindowPos(Handle, Win32.HWND_TOPMOST, 0, 0, 0, 0, Win32.SWP_NOSIZE | Win32.SWP_NOMOVE | Win32.SWP_NOACTIVATE);
+            _lastActive = active;
         }
 
         protected override void OnPaint(PaintEventArgs e) =>

@@ -738,9 +738,10 @@ namespace ClickPorColor.UI
             {
                 ZoneStatus zone = status.Zones[i];
                 _zones[i].ShowReading(zone, p.MinPercent, p.Colors.Count > 0);
-                // El borde verde señala la zona que se está pulsando.
-                Color border = !running ? Theme.Stopped : state == EngineState.Clicking && status.ActiveZone == i ? Theme.Clicking : Theme.Accent;
-                if (!_picking) _frames[i].Surround(p.Zones[i].Exists ? zone.Area : Rectangle.Empty, status.Zones[1 - i].Area, border);
+                // El marco solo se ve en marcha. En verde señala la zona que se está pulsando.
+                bool framed = running && p.Zones[i].Exists;
+                Color border = state == EngineState.Clicking && status.ActiveZone == i ? Theme.Clicking : Theme.Accent;
+                if (!_picking) _frames[i].Surround(framed ? zone.Area : Rectangle.Empty, status.Zones[1 - i].Area, border);
             }
         }
 

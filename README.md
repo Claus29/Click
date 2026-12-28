@@ -16,7 +16,7 @@ Como no lleva firma digital, la primera vez Windows puede avisar: **Más informa
    Si tocas el teclado, espera a que lleves 4 segundos sin escribir (solo mira cuándo, no qué tecla).
    Los dos tiempos se cambian en «Esperar sin tocar ratón… teclado» (0 = no esperar).
 4. Pon cada cuántos milisegundos quieres un clic (1000 = uno por segundo).
-5. Pulsa **Iniciar** o **F6**.
+5. Pulsa **Iniciar** o **F6**. Cada zona queda rodeada por un marco mientras Click está en marcha; al pararlo, desaparece.
 
 ## Prioridad entre las dos zonas
 

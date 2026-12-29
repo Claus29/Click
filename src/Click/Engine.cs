@@ -18,14 +18,16 @@ namespace ClickPorColor
         public readonly Profile Profile;
         /// <summary>Los colores de cada zona.</summary>
         public readonly int[][] Colors;
-        public readonly int ToggleKey, StopKey, MoveKey;
+        public readonly int ToggleKey, StopKey;
+        /// <summary>Mientras se pulsa alguna, el usuario está tocando las zonas y no se hace clic.</summary>
+        public readonly int[] AdjustKeys;
 
-        public EngineConfig(Profile profile, int toggleKey, int stopKey, int moveKey)
+        public EngineConfig(Profile profile, int toggleKey, int stopKey, params int[] adjustKeys)
         {
             Profile = profile.Copy(profile.Name);
             ToggleKey = toggleKey;
             StopKey = stopKey;
-            MoveKey = moveKey;
+            AdjustKeys = adjustKeys.Where(k => k != 0).ToArray();
             Colors = Profile.Zones.Select(z => z.Colors.Select(c =>
             {
                 ColorMatch.TryParse(c, out int rgb);
@@ -103,7 +105,7 @@ namespace ClickPorColor
         public bool StatusIsCurrent => ReferenceEquals(_status.Config, _config);
         /// <summary>La única zona de la que se prepara imagen para enseñarla.</summary>
         public int PreviewZone { set => _previewZone = value; }
-        /// <summary>El usuario está moviendo zonas: no se hace ningún clic y se ignoran las asas que las cubren.</summary>
+        /// <summary>El usuario está moviendo o desactivando zonas: no se hace ningún clic y se ignoran las asas que las cubren.</summary>
         public bool Adjusting { set => _adjusting = value; }
         public EngineStatus Status => _status;
         /// <summary>Por qué se paró la última vez, si no fue con el botón.</summary>
@@ -174,7 +176,7 @@ namespace ClickPorColor
             if (preview) lastPreview = clock.Elapsed.TotalMilliseconds;
 
             // La tecla se mira también aquí: hay que dejar de hacer clic antes de que aparezcan las asas.
-            bool adjusting = _adjusting || config.MoveKey != 0 && IsDown(config.MoveKey);
+            bool adjusting = _adjusting || config.AdjustKeys.Any(IsDown);
             var status = new EngineStatus { Config = config, Zones = Look(config, preview, adjusting) };
             bool[] present = status.Zones.Select(z => z.ColorPresent).ToArray();
 
@@ -275,6 +277,12 @@ namespace ClickPorColor
             ZoneStatus? last = shown >= 0 && shown < _status.Zones.Length ? _status.Zones[shown] : null;
             foreach (int i in visible)
                 _watchers[i].Read(together, zones[i], config.Colors[i], result[i], i == shown, refreshPreview ? null : last);
+            for (int i = 0; i < zones.Count; i++)
+            {
+                if (!zones[i].Off) continue;
+                result[i].ColorPresent = false;
+                result[i].Problem = null;
+            }
             return result;
         }
 

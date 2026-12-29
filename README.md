@@ -30,6 +30,12 @@ Mientras tanto no se hace ningún clic. Con Click parado funciona igual, pero co
 no aparezcan cada vez que uses Ctrl en otro programa. En «Mover zonas» puedes cambiar la tecla o poner «Ninguna»,
 por ejemplo si en tu juego usas Ctrl.
 
+## Desactivar una zona sin quitarla
+
+Mantén pulsado **Mayús** y haz **clic** en un recuadro: se queda en su sitio, en gris, y Click no hace caso de su color.
+Otro clic igual la vuelve a activar. También se puede con la casilla **Activada** de cada zona, y la tecla se cambia en
+«Desactivar». Las zonas desactivadas siguen así al cerrar y abrir el programa.
+
 ## Prioridad entre las zonas
 
 Manda la de más arriba en la lista. Si varias tienen su color a la vez, se pulsa solo la primera; las demás esperan

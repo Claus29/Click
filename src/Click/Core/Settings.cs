@@ -38,6 +38,8 @@ namespace ClickPorColor.Core
         public List<string> Colors = new List<string>();
         public int Tolerance = 15;
         public int MinPercent = 50;
+        /// <summary>Desactivada por el usuario: sigue en su sitio, pero su color no cuenta.</summary>
+        [DefaultValue(false)] public bool Off;
 
         [XmlIgnore]
         public bool Exists => Width > 0 && Height > 0;
@@ -172,6 +174,7 @@ namespace ClickPorColor.Core
     /// <summary>Códigos de tecla de Windows usados como valores por defecto.</summary>
     public static class DefaultKeys
     {
+        public const int Shift = 0x10;
         public const int Ctrl = 0x11;
         public const int F6 = 0x75;
         public const int F7 = 0x76;
@@ -187,8 +190,16 @@ namespace ClickPorColor.Core
         /// <summary>Con esta tecla pulsada se mueven las zonas con el ratón. 0 = ninguna.</summary>
         public int MoveKey = DefaultKeys.Ctrl;
 
+        /// <summary>Con esta tecla pulsada, un clic desactiva una zona o la vuelve a activar. 0 = ninguna.</summary>
+        public int OffKey = DefaultKeys.Shift;
+
+        private static bool IsPermission(Profile p, int key) => p.Mode == ClickMode.HoldKey && p.HoldKey == key;
+
         /// <summary>La tecla de mover, o 0 si este perfil ya la usa como tecla de permiso.</summary>
-        public int MoveKeyFor(Profile p) => p.Mode == ClickMode.HoldKey && p.HoldKey == MoveKey ? 0 : MoveKey;
+        public int MoveKeyFor(Profile p) => IsPermission(p, MoveKey) ? 0 : MoveKey;
+
+        /// <summary>La tecla de desactivar, o 0 si ya sirve para mover o como tecla de permiso.</summary>
+        public int OffKeyFor(Profile p) => OffKey == MoveKey || IsPermission(p, OffKey) ? 0 : OffKey;
 
         [XmlIgnore]
         public Profile Current =>

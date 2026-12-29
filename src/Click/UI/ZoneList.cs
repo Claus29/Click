@@ -19,6 +19,7 @@ namespace ClickPorColor.UI
             public Color[] Colors = new Color[0];
             public string Reading = "";
             public Color Mark = Theme.Stopped;
+            public bool Off;
             /// <summary>Lo que leen los lectores de pantalla.</summary>
             public override string ToString() => "Zona " + Number + ", " + Place + ", " + Reading;
         }
@@ -56,6 +57,7 @@ namespace ClickPorColor.UI
                 var row = (Row)Items[i];
                 row.Place = PlaceOf(zones[i]);
                 row.Colors = zones[i].Colors.Select(Swatch).ToArray();
+                row.Off = zones[i].Off;
             }
             SelectedIndex = Math.Min(selected, zones.Count - 1);
             EndUpdate();
@@ -80,9 +82,9 @@ namespace ClickPorColor.UI
         {
             if (index >= Items.Count) return;
             var row = (Row)Items[index];
-            string reading = status.Problem != null ? "No se ve" : row.Colors.Length == 0 ? "Sin color"
+            string reading = row.Off ? "Desactivada" : status.Problem != null ? "No se ve" : row.Colors.Length == 0 ? "Sin color"
                 : status.Area.IsEmpty ? "—" : (status.Fraction * 100).ToString("0") + " %";
-            Color mark = clicking ? Theme.Clicking : status.ColorPresent ? Theme.Accent : Theme.Stopped;
+            Color mark = row.Off ? Theme.Off : clicking ? Theme.Clicking : status.ColorPresent ? Theme.Accent : Theme.Stopped;
             if (row.Reading == reading && row.Mark == mark) return;
             row.Reading = reading;
             row.Mark = mark;
@@ -124,11 +126,11 @@ namespace ClickPorColor.UI
                     x += 28 * unit;
                 }
 
-                int readingWidth = 70 * unit;
+                int readingWidth = 86 * unit;
                 var place = new Rectangle(x, r.Y, r.Right - readingWidth - x, r.Height);
-                TextRenderer.DrawText(g, row.Place, Font, place, Theme.Text, middle | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(g, row.Place, Font, place, row.Off ? Theme.Muted : Theme.Text, middle | TextFormatFlags.EndEllipsis);
                 TextRenderer.DrawText(g, row.Reading, Font, new Rectangle(r.Right - readingWidth, r.Y, readingWidth - 2 * unit, r.Height),
-                    row.Mark == Theme.Stopped ? Theme.Muted : row.Mark, middle | TextFormatFlags.Right);
+                    row.Mark == Theme.Stopped || row.Off ? Theme.Muted : row.Mark, middle | TextFormatFlags.Right);
                 if ((e.State & DrawItemState.Focus) != 0) ControlPaint.DrawFocusRectangle(g, r);
                 buffer.Render();
             }

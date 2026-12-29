@@ -12,6 +12,8 @@ namespace ClickPorColor.UI
         public static readonly Color Border = Color.FromArgb(205, 210, 218);
         public static readonly Color Accent = Color.FromArgb(37, 99, 235);
         public static readonly Color Stopped = Color.FromArgb(82, 90, 104);
+        /// <summary>Zona desactivada.</summary>
+        public static readonly Color Off = Color.FromArgb(140, 146, 156);
         public static readonly Color Clicking = Color.FromArgb(21, 128, 61);
         public static readonly Color Warning = Color.FromArgb(180, 83, 9);
 

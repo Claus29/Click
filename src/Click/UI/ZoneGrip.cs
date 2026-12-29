@@ -6,19 +6,21 @@ using ClickPorColor.Native;
 namespace ClickPorColor.UI
 {
     /// <summary>
-    /// Asa casi invisible sobre una zona. Solo existe mientras se mantiene la tecla de mover: recoge el ratón
-    /// para que arrastrar o hacer doble clic no llegue al programa de debajo.
+    /// Asa casi invisible sobre una zona. Solo existe mientras se mantiene la tecla de mover o la de desactivar: recoge el ratón
+    /// para que lo que se haga sobre ella no llegue al programa de debajo.
     /// </summary>
     internal sealed class ZoneGrip : Form
     {
         private Rectangle _zone;
         private Point? _from;
         private Size _moved;
-        private bool _dragging, _twice;
+        private bool _dragging, _twice, _draggable = true;
 
         /// <summary>Cuánto se ha arrastrado desde el principio.</summary>
         public event Action<Size>? Dragged;
         public event Action? Dropped;
+        /// <summary>Un clic sin arrastrar.</summary>
+        public event Action? Clicked;
         /// <summary>Doble clic en este punto de la pantalla.</summary>
         public event Action<Point>? DoubleClicked;
 
@@ -32,6 +34,20 @@ namespace ClickPorColor.UI
             Opacity = 0.005;
             Cursor = Cursors.SizeAll;
             Text = "Click: mover zona";
+        }
+
+        /// <summary>true mientras el usuario tiene el botón pulsado en ella.</summary>
+        public bool Pressed => _from != null;
+
+        /// <summary>false si solo sirve para hacer clic: moverse un poco al pulsar no lo estropea.</summary>
+        public bool Draggable
+        {
+            set
+            {
+                if (_draggable == value) return;
+                _draggable = value;
+                Cursor = value ? Cursors.SizeAll : Cursors.Hand;
+            }
         }
 
         protected override bool ShowWithoutActivation => true;
@@ -88,7 +104,7 @@ namespace ClickPorColor.UI
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            if (!(_from is Point from)) return;
+            if (!_draggable || !(_from is Point from)) return;
             Point now = Native.Mouse.Position;
             var moved = new Size(now.X - from.X, now.Y - from.Y);
             // Un temblor al hacer doble clic no debe mover la zona.
@@ -117,7 +133,11 @@ namespace ClickPorColor.UI
             if (!(_from is Point from)) return;
             _from = null;
             if (_dragging) Dropped?.Invoke();
-            else if (_twice && released) DoubleClicked?.Invoke(from);
+            else if (released)
+            {
+                Clicked?.Invoke();
+                if (_twice) DoubleClicked?.Invoke(from);
+            }
         }
     }
 }

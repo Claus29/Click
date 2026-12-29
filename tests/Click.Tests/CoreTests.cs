@@ -574,3 +574,39 @@ public class MoveZoneTests
         Assert.False(a.SameWindow(null));
     }
 }
+
+public class OffZoneTests
+{
+    [Fact]
+    public void Una_zona_desactivada_conserva_todo_y_sigue_asi_al_volver_a_abrir()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".xml");
+        try
+        {
+            var settings = new AppSettings();
+            var zone = new ZoneArea { X = 5, Y = 6, Width = 7, Height = 8, HasPoint = true, PointX = 9, PointY = 10, Off = true };
+            zone.Colors.Add("#FF0000");
+            settings.Profiles.Add(new Profile { Zones = { zone, new ZoneArea { Width = 1, Height = 1 } } });
+            settings.Save(path);
+            Profile loaded = AppSettings.Load(path).Current;
+            Assert.Equal(new[] { true, false }, loaded.Zones.Select(z => z.Off));
+            Assert.Equal((5, 6, 7, 8, 9, 10), (loaded.Zones[0].X, loaded.Zones[0].Y, loaded.Zones[0].Width, loaded.Zones[0].Height, loaded.Zones[0].PointX, loaded.Zones[0].PointY));
+            Assert.Equal(new[] { "#FF0000" }, loaded.Zones[0].Colors);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void La_tecla_de_desactivar_cede_ante_la_de_mover_y_la_de_permiso()
+    {
+        var settings = new AppSettings();
+        var p = new Profile { HoldKey = DefaultKeys.Shift };
+        Assert.Equal(DefaultKeys.Shift, settings.OffKeyFor(p));
+        p.Mode = ClickMode.HoldKey;
+        Assert.Equal(0, settings.OffKeyFor(p));
+        p.Mode = ClickMode.Automatic;
+        settings.MoveKey = DefaultKeys.Shift;
+        Assert.Equal(0, settings.OffKeyFor(p));
+        Assert.Equal(DefaultKeys.Shift, settings.MoveKeyFor(p));
+    }
+}

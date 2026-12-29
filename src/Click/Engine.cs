@@ -18,13 +18,14 @@ namespace ClickPorColor
         public readonly Profile Profile;
         /// <summary>Los colores de cada zona.</summary>
         public readonly int[][] Colors;
-        public readonly int ToggleKey, StopKey;
+        public readonly int ToggleKey, StopKey, MoveKey;
 
-        public EngineConfig(Profile profile, int toggleKey, int stopKey)
+        public EngineConfig(Profile profile, int toggleKey, int stopKey, int moveKey)
         {
             Profile = profile.Copy(profile.Name);
             ToggleKey = toggleKey;
             StopKey = stopKey;
+            MoveKey = moveKey;
             Colors = Profile.Zones.Select(z => z.Colors.Select(c =>
             {
                 ColorMatch.TryParse(c, out int rgb);
@@ -49,6 +50,8 @@ namespace ClickPorColor
     /// <summary>Lo último que vio e hizo el motor, para mostrarlo en la ventana.</summary>
     internal sealed class EngineStatus
     {
+        /// <summary>Los ajustes con los que se ha leído.</summary>
+        public EngineConfig? Config;
         public EngineState State;
         /// <summary>Zona que toca pulsar (0 = la primera), o ZonePriority.None.</summary>
         public int ActiveZone = ZonePriority.None;
@@ -83,6 +86,7 @@ namespace ClickPorColor
         private readonly List<ZoneWatcher> _watchers = new List<ZoneWatcher>();
         private readonly ScreenReader _together = new ScreenReader();
         private volatile int _previewZone;
+        private volatile bool _adjusting;
         private PanicCorner? _corner;
         private HandActivity? _hand;
 
@@ -95,8 +99,12 @@ namespace ClickPorColor
         }
 
         public bool Running => _running;
+        /// <summary>false si Status es de antes del último Configure.</summary>
+        public bool StatusIsCurrent => ReferenceEquals(_status.Config, _config);
         /// <summary>La única zona de la que se prepara imagen para enseñarla.</summary>
         public int PreviewZone { set => _previewZone = value; }
+        /// <summary>El usuario está moviendo zonas: no se hace ningún clic y se ignoran las asas que las cubren.</summary>
+        public bool Adjusting { set => _adjusting = value; }
         public EngineStatus Status => _status;
         /// <summary>Por qué se paró la última vez, si no fue con el botón.</summary>
         public string? StopReason => _stopReason;
@@ -165,7 +173,9 @@ namespace ClickPorColor
             bool preview = clock.Elapsed.TotalMilliseconds - lastPreview >= PreviewEveryMs;
             if (preview) lastPreview = clock.Elapsed.TotalMilliseconds;
 
-            var status = new EngineStatus { Zones = Look(config, preview) };
+            // La tecla se mira también aquí: hay que dejar de hacer clic antes de que aparezcan las asas.
+            bool adjusting = _adjusting || config.MoveKey != 0 && IsDown(config.MoveKey);
+            var status = new EngineStatus { Config = config, Zones = Look(config, preview, adjusting) };
             bool[] present = status.Zones.Select(z => z.ColorPresent).ToArray();
 
             int permission = profile.Mode == ClickMode.HoldKey ? profile.HoldKey : 0;
@@ -189,7 +199,7 @@ namespace ClickPorColor
                 if (active != ZonePriority.None)
                 {
                     moveTo = TargetPoint(profile, zones[active], status.Zones[active]);
-                    blocked = Native.Windows.IsOwnAt(moveTo ?? Mouse.Position);
+                    blocked = !adjusting && Native.Windows.IsOwnAt(moveTo ?? Mouse.Position);
                     if (blocked) status.Problem = "El punto de clic cae sobre la ventana de Click: apártala.";
                     // Mientras el usuario esté usando el ratón, no se le quita de las manos.
                     handBusy = moveTo != null &&
@@ -199,7 +209,7 @@ namespace ClickPorColor
                 }
 
                 // Las zonas se acaban de leer: el clic nunca usa un color antiguo.
-                if (pacer.Step(clock.Elapsed.TotalMilliseconds, active, keyOk && !blocked, handBusy || typing) && _running)
+                if (pacer.Step(clock.Elapsed.TotalMilliseconds, active, keyOk && !blocked, handBusy || typing || adjusting) && _running)
                 {
                     int phase = ClickTiming.PhaseMs(profile.IntervalMs, profile.DoubleClick);
                     Point origin = _hand.Position(Mouse.Position);
@@ -225,7 +235,7 @@ namespace ClickPorColor
             _status = status;
 
             if (!_running) return IdlePollMs;
-            if (handBusy || typing) return RunningPollMs;
+            if (handBusy || typing || adjusting) return RunningPollMs;
             return Math.Min(RunningPollMs, pacer.TimeToNext(clock.Elapsed.TotalMilliseconds) ?? RunningPollMs);
         }
 
@@ -245,7 +255,7 @@ namespace ClickPorColor
             return false;
         }
 
-        private ZoneStatus[] Look(EngineConfig config, bool refreshPreview)
+        private ZoneStatus[] Look(EngineConfig config, bool refreshPreview, bool adjusting)
         {
             List<ZoneArea> zones = config.Profile.Zones;
             while (_watchers.Count < zones.Count) _watchers.Add(new ZoneWatcher());
@@ -255,7 +265,7 @@ namespace ClickPorColor
             for (int i = 0; i < zones.Count; i++)
             {
                 result[i] = new ZoneStatus();
-                if (_watchers[i].Locate(config.Profile, zones[i], result[i])) visible.Add(i);
+                if (_watchers[i].Locate(config.Profile, zones[i], result[i], adjusting)) visible.Add(i);
             }
 
             Rectangle all = ReadPlan.Together(visible.Select(i => result[i].Area).ToArray());
@@ -276,7 +286,7 @@ namespace ClickPorColor
             private int[] _pixels = new int[0];
 
             /// <summary>Averigua dónde está ahora la zona. Devuelve false, con el motivo, si no se puede leer.</summary>
-            public bool Locate(Profile profile, ZoneArea zone, ZoneStatus status)
+            public bool Locate(Profile profile, ZoneArea zone, ZoneStatus status, bool adjusting)
             {
                 if (!zone.Exists) return false;
                 var area = new Rectangle(zone.X, zone.Y, zone.Width, zone.Height);
@@ -298,7 +308,7 @@ namespace ClickPorColor
                 status.Area = area;
 
                 // Sin esto podría leer su propia ventana, donde también aparece el color elegido.
-                if (CoveredByUs(area))
+                if (!adjusting && CoveredByUs(area))
                 {
                     status.Problem = "La tapa la ventana de Click: apártala.";
                     return false;

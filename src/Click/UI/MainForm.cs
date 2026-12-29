@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -23,6 +24,16 @@ namespace ClickPorColor.UI
         private readonly System.Windows.Forms.Timer _saveLater = new System.Windows.Forms.Timer { Interval = 800 };
         private bool _loading;
         private bool _picking;
+
+        // Mover zonas con el ratón
+        private const int NoZone = -1, StoppedDelayMs = 300, NoticeMs = 5000;
+        private readonly List<ZoneGrip> _grips = new List<ZoneGrip>();
+        private readonly Stopwatch _moveKeyHeld = new Stopwatch(), _sinceNotice = new Stopwatch();
+        private bool _moving;
+        private int _dragged = NoZone;
+        private ZoneArea _dragStart = new ZoneArea();
+        private Rectangle _dragStartArea, _dragArea;
+        private string _notice = "";
 
         private readonly Updater _updater = new Updater();
         private readonly System.Windows.Forms.Timer _checkUpdates = new System.Windows.Forms.Timer { Interval = 30 * 60 * 1000 };
@@ -80,6 +91,8 @@ namespace ClickPorColor.UI
         private readonly ComboBox _holdKey = KeyChoice.Combo(KeyChoice.Hold);
         private readonly ComboBox _toggleKey = KeyChoice.Combo(KeyChoice.Global);
         private readonly ComboBox _stopKey = KeyChoice.Combo(KeyChoice.Global);
+        private readonly ComboBox _moveKey = KeyChoice.Combo(KeyChoice.Move);
+        private string _hotkeyWarning = "";
         private readonly Label _keysWarning = new Label { AutoSize = true, MaximumSize = new Size(340, 0), ForeColor = Theme.Warning, Visible = false, Margin = new Padding(0, 4, 0, 0) };
 
         private Profile Current => _settings.Current;
@@ -90,7 +103,7 @@ namespace ClickPorColor.UI
         {
             _settingsPath = settingsPath;
             _settings = AppSettings.Load(settingsPath);
-            _engine = new Engine(new EngineConfig(Current, _settings.ToggleKey, _settings.StopKey));
+            _engine = new Engine(new EngineConfig(Current, _settings.ToggleKey, _settings.StopKey, _settings.MoveKeyFor(Current)));
 
             BuildLayout();
             WireEvents();
@@ -194,6 +207,7 @@ namespace ClickPorColor.UI
             Control mode = Theme.Section("5. Modo y teclas",
                 _automatic, Theme.Row(_holdMode, _holdKey),
                 Theme.Row(Theme.Label("Iniciar / pausar"), _toggleKey, Theme.Label("Emergencia"), _stopKey),
+                Theme.Row(Theme.Label("Mover zonas"), _moveKey, Theme.Label("+ arrastrar (doble clic: color)", true)),
                 _keysWarning);
 
             // Cada grupo de opciones necesita su propio contenedor para no desmarcar las del otro.
@@ -276,7 +290,7 @@ namespace ClickPorColor.UI
             foreach (NumericUpDown number in new[] { _tolerance, _minPercent, _interval, _delay, _maxClicks, _still, _keyboardStill })
                 number.ValueChanged += (s, e) => ReadControls();
             _returnMouse.CheckedChanged += (s, e) => ReadControls();
-            foreach (ComboBox combo in new[] { _button, _double, _holdKey, _toggleKey, _stopKey })
+            foreach (ComboBox combo in new[] { _button, _double, _holdKey, _toggleKey, _stopKey, _moveKey })
                 combo.SelectedIndexChanged += (s, e) => ReadControls();
 
             _refresh.Tick += (s, e) => RefreshStatus();
@@ -315,6 +329,7 @@ namespace ClickPorColor.UI
             KeyChoice.Select(_holdKey, p.HoldKey);
             KeyChoice.Select(_toggleKey, _settings.ToggleKey);
             KeyChoice.Select(_stopKey, _settings.StopKey);
+            KeyChoice.Select(_moveKey, _settings.MoveKey);
             _loading = false;
             ShowZones(0);
         }
@@ -380,15 +395,20 @@ namespace ClickPorColor.UI
             bool keysChanged = toggle != _settings.ToggleKey || stop != _settings.StopKey;
             _settings.ToggleKey = toggle;
             _settings.StopKey = stop;
+            _settings.MoveKey = ((KeyChoice)_moveKey.SelectedItem!).Code;
             Apply();
             if (keysChanged) RegisterHotkeys();
         }
+
+        private void Configure() =>
+            _engine.Configure(new EngineConfig(Current, _settings.ToggleKey, _settings.StopKey, _settings.MoveKeyFor(Current)));
 
         /// <summary>Pasa el perfil actual al motor, lo guarda y pone al día los textos.</summary>
         private void Apply()
         {
             Profile p = Current;
-            _engine.Configure(new EngineConfig(p, _settings.ToggleKey, _settings.StopKey));
+            Configure();
+            ShowKeyWarnings();
             SaveSoon();
 
             ShowZoneTexts();
@@ -444,6 +464,7 @@ namespace ClickPorColor.UI
             _picking = true;
             _engine.Stop();
             foreach (ZoneFrame frame in _frames) frame.Hide();
+            foreach (ZoneGrip grip in _grips) grip.Hide();
             Hide();
             try
             {
@@ -495,7 +516,17 @@ namespace ClickPorColor.UI
             zone.Y = z.Y;
             zone.Width = z.Width;
             zone.Height = z.Height;
-            zone.Window = Native.Windows.Describe(new Point(z.X + z.Width / 2, z.Y + z.Height / 2));
+            var center = new Point(z.X + z.Width / 2, z.Y + z.Height / 2);
+            if (!Native.Windows.IsOwnAt(center))
+            {
+                zone.Window = Native.Windows.Describe(center);
+            }
+            else if (zone.Window != null)
+            {
+                // Se ha soltado sobre la ventana de Click: sigue siendo del mismo programa que antes.
+                zone.Window.X += offset.X;
+                zone.Window.Y += offset.Y;
+            }
         }
 
         private void RemoveZone()
@@ -554,6 +585,108 @@ namespace ClickPorColor.UI
                 value = answer;
                 Warn("«" + answer + "» no es un código de color válido.");
             }
+        }
+
+        // ---------- Mover zonas con el ratón ----------
+
+        /// <summary>
+        /// true mientras se mantiene la tecla de mover. Con Click parado hace falta además que su ventana esté delante,
+        /// y un momento: si no, los marcos asomarían con cada Ctrl+C.
+        /// </summary>
+        private bool WantsToMove(bool running)
+        {
+            int key = _settings.MoveKeyFor(Current);
+            if (_picking || key == 0 || (Win32.GetAsyncKeyState(key) & 0x8000) == 0)
+            {
+                _moveKeyHeld.Reset();
+                return _moving = false;
+            }
+            _moveKeyHeld.Start();
+            // Una vez empezado, dura hasta soltar la tecla.
+            return _moving |= running || _moveKeyHeld.ElapsedMilliseconds >= StoppedDelayMs && Win32.GetForegroundWindow() == Handle;
+        }
+
+        private void ShowGrips(Rectangle[] areas)
+        {
+            while (_grips.Count < areas.Length)
+            {
+                int index = _grips.Count;
+                var grip = new ZoneGrip();
+                grip.Dragged += moved => DragZone(index, moved);
+                grip.Dropped += DropZone;
+                grip.DoubleClicked += point => TakeColor(index, point);
+                _grips.Add(grip);
+            }
+            // De atrás adelante: si dos se pisan, se coge la que manda.
+            for (int i = _grips.Count - 1; i >= 0; i--)
+                _grips[i].Cover(i < areas.Length ? areas[i] : Rectangle.Empty, i < _frames.Count ? _frames[i].NumberSize : Size.Empty);
+        }
+
+        private void DragZone(int index, Size moved)
+        {
+            if (_dragged == NoZone)
+            {
+                ZoneStatus[] seen = _engine.Status.Zones;
+                if (!_engine.StatusIsCurrent || index >= Current.Zones.Count || index >= seen.Length || seen[index].Area.IsEmpty) return;
+                _dragged = index;
+                _dragStart = Current.Zones[index].Copy();
+                _dragStartArea = seen[index].Area;
+                ShowZones(index);
+            }
+            Rectangle desktop = SystemInformation.VirtualScreen;
+            _dragArea = _dragStartArea;
+            _dragArea.X = Limits.Clamp(_dragStartArea.X + moved.Width, desktop.Left, Math.Max(desktop.Left, desktop.Right - _dragArea.Width));
+            _dragArea.Y = Limits.Clamp(_dragStartArea.Y + moved.Height, desktop.Top, Math.Max(desktop.Top, desktop.Bottom - _dragArea.Height));
+            Current.Zones[_dragged].MoveFrom(_dragStart, _dragArea.X - _dragStartArea.X, _dragArea.Y - _dragStartArea.Y);
+            Configure();
+            RefreshStatus();
+        }
+
+        private void DropZone()
+        {
+            if (_dragged == NoZone) return;
+            int index = _dragged;
+            // Sin las asas delante, se ve a qué ventana pertenece el sitio nuevo.
+            ShowGrips(new Rectangle[0]);
+            _dragged = NoZone;
+            Place(Current.Zones[index], _dragArea);
+            ShowZones(index);
+            Notify("Zona " + (index + 1) + " movida.");
+        }
+
+        /// <summary>La zona pasa a buscar solo el color que hay en ese punto.</summary>
+        private void TakeColor(int index, Point point)
+        {
+            ZoneStatus[] seen = _engine.Status.Zones;
+            if (index >= Current.Zones.Count || index >= seen.Length || seen[index].Area.IsEmpty) return;
+            // Si se ha pulsado en el marco, cuenta el borde de la zona.
+            Rectangle area = seen[index].Area;
+            point.X = Limits.Clamp(point.X, area.Left, area.Right - 1);
+            point.Y = Limits.Clamp(point.Y, area.Top, area.Bottom - 1);
+
+            ShowGrips(new Rectangle[0]);
+            // Que se repinte sin el asa. Sin atender mensajes mientras tanto: el refresco la volvería a poner.
+            Thread.Sleep(120);
+            var pixel = new int[1];
+            using (var reader = new ScreenReader())
+            {
+                var one = new Rectangle(point, new Size(1, 1));
+                if (!reader.Read(one)) return;
+                reader.CopyTo(pixel, one);
+            }
+            string hex = ColorMatch.ToHex(pixel[0]);
+            List<string> colors = Current.Zones[index].Colors;
+            string before = colors.Count == 0 || colors.Count == 1 && colors[0] == hex ? "" : " (antes, " + string.Join(", ", colors) + ")";
+            colors.Clear();
+            colors.Add(hex);
+            ShowZones(index);
+            Notify("La zona " + (index + 1) + " busca ahora " + hex + before + ".");
+        }
+
+        private void Notify(string text)
+        {
+            _notice = text;
+            _sinceNotice.Restart();
         }
 
         /// <summary>Cuánto se ha movido la ventana seguida desde que se eligió la zona.</summary>
@@ -795,9 +928,17 @@ namespace ClickPorColor.UI
                     break;
             }
             // Un problema en una zona se avisa siempre, aunque las otras sigan funcionando.
+            bool adjusting = _dragged != NoZone || WantsToMove(running);
             int failing = Array.FindIndex(status.Zones, z => z.Problem != null);
             if (status.Problem != null) detail = status.Problem;
             else if (failing >= 0) detail = "Zona " + (failing + 1) + ": " + status.Zones[failing].Problem;
+            if (adjusting)
+            {
+                color = Theme.Warning;
+                title = "Mover zonas";
+                detail = "Arrastra una zona, o haz doble clic en ella para que busque ese color.";
+            }
+            if (_sinceNotice.IsRunning && _sinceNotice.ElapsedMilliseconds < NoticeMs) detail = _notice;
 
             SetText(_stateText, title);
             SetText(_detailText, detail);
@@ -810,18 +951,27 @@ namespace ClickPorColor.UI
             for (int i = 0; i < zones.Length; i++)
                 _zoneList.ShowReading(i, zones[i], state == EngineState.Clicking && status.ActiveZone == i);
             _zonePanel.ShowReading(Selected == null ? new ZoneStatus() : zones[SelectedIndex], Selected);
-            if (!_picking) ShowFrames(running ? zones.Select(z => z.Area).ToArray() : new Rectangle[0],
-                state == EngineState.Clicking ? status.ActiveZone : ZonePriority.None);
+            // Con una lectura anterior al último cambio, una zona recién movida volvería un instante a su sitio.
+            if (_picking || _dragged == NoZone && !_engine.StatusIsCurrent) return;
+
+            Rectangle[] areas = zones.Select(z => z.Area).ToArray(), none = new Rectangle[0];
+            if (_dragged != NoZone && _dragged < areas.Length) areas[_dragged] = _dragArea;
+            ShowFrames(running || adjusting ? areas : none, state == EngineState.Clicking ? status.ActiveZone : ZonePriority.None, adjusting);
+            // El motor debe saberlo antes de que aparezcan las asas y hasta después de que se escondan.
+            if (adjusting) _engine.Adjusting = true;
+            ShowGrips(adjusting ? areas : none);
+            if (!adjusting) _engine.Adjusting = false;
         }
 
-        /// <summary>El marco solo se ve en marcha. En verde señala la zona que se está pulsando.</summary>
-        private void ShowFrames(Rectangle[] areas, int clicking)
+        /// <summary>El marco solo se ve en marcha o al mover zonas. En verde señala la zona que se está pulsando.</summary>
+        private void ShowFrames(Rectangle[] areas, int clicking, bool adjusting)
         {
             while (_frames.Count < areas.Length) _frames.Add(new ZoneFrame(_frames.Count + 1));
             for (int i = 0; i < _frames.Count; i++)
             {
                 _frames[i].Surround(i < areas.Length ? areas[i] : Rectangle.Empty,
-                    areas.Where((area, other) => other != i && !area.IsEmpty).ToArray(), i == clicking ? Theme.Clicking : Theme.Accent);
+                    areas.Where((area, other) => other != i && !area.IsEmpty).ToArray(),
+                    adjusting ? Theme.Warning : i == clicking ? Theme.Clicking : Theme.Accent, adjusting);
             }
         }
 
@@ -866,6 +1016,14 @@ namespace ClickPorColor.UI
                 if (!toggle || !stop)
                     warning = "Otro programa ya usa " + KeyChoice.NameOf(toggle ? _settings.StopKey : _settings.ToggleKey) + ". Elige otra tecla.";
             }
+            _hotkeyWarning = warning;
+            ShowKeyWarnings();
+        }
+
+        private void ShowKeyWarnings()
+        {
+            string warning = _hotkeyWarning.Length > 0 || _settings.MoveKeyFor(Current) == _settings.MoveKey ? _hotkeyWarning
+                : KeyChoice.NameOf(_settings.MoveKey) + " ya es la tecla de permiso: elige otra para mover zonas.";
             _keysWarning.Text = warning;
             _keysWarning.Visible = warning.Length > 0;
         }
@@ -908,6 +1066,7 @@ namespace ClickPorColor.UI
             _checkUpdates.Stop();
             _engine.Dispose();
             foreach (ZoneFrame frame in _frames) frame.Dispose();
+            foreach (ZoneGrip grip in _grips) grip.Dispose();
             SaveNow();
             base.OnFormClosed(e);
         }

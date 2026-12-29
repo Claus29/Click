@@ -104,9 +104,10 @@ namespace ClickPorColor.Native
         public const int SRCCOPY = 0x00CC0020;
         public const int SM_SWAPBUTTON = 23;
         public const int WM_HOTKEY = 0x0312;
+        public const int WM_MOUSEACTIVATE = 0x0021, MA_NOACTIVATE = 3;
         public const uint MOD_NOREPEAT = 0x4000;
         public const uint GA_ROOT = 2;
-        public const int WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
+        public const int WS_EX_TOPMOST = 0x8, WS_EX_TRANSPARENT = 0x20, WS_EX_TOOLWINDOW = 0x80, WS_EX_LAYERED = 0x80000, WS_EX_NOACTIVATE = 0x08000000;
         public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
         public const uint TOKEN_QUERY = 0x0008;
         public const int TokenElevation = 20;

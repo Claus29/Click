@@ -39,6 +39,12 @@ namespace ClickPorColor.UI
             new KeyChoice(0x05, "Botón lateral 1 del ratón"), new KeyChoice(0x06, "Botón lateral 2 del ratón")
         }).ToArray();
 
+        /// <summary>Para mover zonas: teclas que por sí solas no hacen nada.</summary>
+        public static readonly KeyChoice[] Move =
+        {
+            new KeyChoice(0x11, "Ctrl"), new KeyChoice(0x10, "Mayús"), new KeyChoice(0x12, "Alt"), new KeyChoice(0, "Ninguna")
+        };
+
         public static string NameOf(int code) => Hold.FirstOrDefault(k => k.Code == code)?.ToString() ?? "tecla " + code;
 
         public static ComboBox Combo(IEnumerable<KeyChoice> keys)

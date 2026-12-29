@@ -117,7 +117,8 @@ namespace ClickPorColor.Native
         public bool TryGetOffset(WindowRef target, out Point offset)
         {
             offset = Point.Empty;
-            if (!ReferenceEquals(target, _target))
+            // Buscarla es lento: no se repite porque cambien otros ajustes, y al arrastrar una zona cambian sin parar.
+            if (!target.SameWindow(_target))
             {
                 _target = target;
                 _hwnd = IntPtr.Zero;

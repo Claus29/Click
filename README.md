@@ -19,6 +19,17 @@ Como no lleva firma digital, la primera vez Windows puede avisar: **Más informa
 4. Pon cada cuántos milisegundos quieres un clic (1000 = uno por segundo).
 5. Pulsa **Iniciar** o **F6**. Cada zona queda rodeada por un marco mientras Click está en marcha; al pararlo, desaparece.
 
+## Mover las zonas con el ratón
+
+Mantén pulsado **Ctrl** y aparecen los recuadros en naranja:
+
+- **Arrastra** un recuadro para llevarlo a otro sitio. Si su punto de clic está dentro, va con él; si está fuera, se queda.
+- **Doble clic** en un recuadro para que esa zona busque el color que hay justo donde pulsas. Sustituye a los que tenía.
+
+Mientras tanto no se hace ningún clic. Con Click parado funciona igual, pero con su ventana delante, para que los recuadros
+no aparezcan cada vez que uses Ctrl en otro programa. En «Mover zonas» puedes cambiar la tecla o poner «Ninguna»,
+por ejemplo si en tu juego usas Ctrl.
+
 ## Prioridad entre las zonas
 
 Manda la de más arriba en la lista. Si varias tienen su color a la vez, se pulsa solo la primera; las demás esperan

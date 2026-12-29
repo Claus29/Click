@@ -538,3 +538,39 @@ public class ManyZonesTests
         Assert.Equal(Rectangle.Empty, ReadPlan.Together(new[] { new Rectangle(0, 0, 9, 9) }));
     }
 }
+
+public class MoveZoneTests
+{
+    [Theory]
+    [InlineData(120, 110, 150, 90)] // dentro: el punto acompaña a la zona
+    [InlineData(300, 400, 300, 400)] // fuera: es otro botón y se queda
+    [InlineData(140, 110, 140, 110)] // justo en el borde derecho ya es fuera
+    public void El_punto_acompana_a_la_zona_solo_si_esta_dentro(int x, int y, int expectedX, int expectedY)
+    {
+        var start = new ZoneArea { X = 100, Y = 100, Width = 40, Height = 20, HasPoint = true, PointX = x, PointY = y };
+        ZoneArea zone = start.Copy();
+        zone.MoveFrom(start, 5, 5);
+        zone.MoveFrom(start, 30, -20); // cuenta desde el principio: no se acumula
+        Assert.Equal((130, 80, 40, 20), (zone.X, zone.Y, zone.Width, zone.Height));
+        Assert.Equal((expectedX, expectedY), (zone.PointX, zone.PointY));
+    }
+
+    [Fact]
+    public void La_tecla_de_permiso_no_puede_mover_zonas_a_la_vez()
+    {
+        var settings = new AppSettings();
+        var p = new Profile { HoldKey = DefaultKeys.Ctrl };
+        Assert.Equal(DefaultKeys.Ctrl, settings.MoveKeyFor(p));
+        p.Mode = ClickMode.HoldKey;
+        Assert.Equal(0, settings.MoveKeyFor(p));
+    }
+
+    [Fact]
+    public void Una_ventana_es_la_misma_aunque_se_guardara_en_otro_sitio()
+    {
+        var a = new WindowRef { Process = "juego", ClassName = "C", Title = "T", X = 1, Y = 2 };
+        Assert.True(a.SameWindow(new WindowRef { Process = "juego", ClassName = "C", Title = "T", X = 50, Y = 60 }));
+        Assert.False(a.SameWindow(new WindowRef { Process = "juego", ClassName = "C", Title = "Otra", X = 1, Y = 2 }));
+        Assert.False(a.SameWindow(null));
+    }
+}

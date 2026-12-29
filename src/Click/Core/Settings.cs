@@ -21,6 +21,10 @@ namespace ClickPorColor.Core
         public int Y;
 
         public WindowRef Copy() => (WindowRef)MemberwiseClone();
+
+        /// <summary>Si las dos describen la misma ventana, aunque se guardaran en sitios distintos.</summary>
+        public bool SameWindow(WindowRef? other) =>
+            other != null && Process == other.Process && ClassName == other.ClassName && Title == other.Title;
     }
 
     /// <summary>Un recuadro vigilado, los colores que se buscan en él y el punto donde se pulsa cuando aparecen.</summary>
@@ -37,6 +41,20 @@ namespace ClickPorColor.Core
 
         [XmlIgnore]
         public bool Exists => Width > 0 && Height > 0;
+
+        /// <summary>
+        /// Coloca la zona a cierta distancia de donde estaba en start. El punto de clic la acompaña si está
+        /// dentro de ella; si está fuera (otro botón), se queda en su sitio.
+        /// </summary>
+        public void MoveFrom(ZoneArea start, int dx, int dy)
+        {
+            bool inside = start.PointX >= start.X && start.PointX < start.X + start.Width
+                && start.PointY >= start.Y && start.PointY < start.Y + start.Height;
+            X = start.X + dx;
+            Y = start.Y + dy;
+            PointX = start.PointX + (inside ? dx : 0);
+            PointY = start.PointY + (inside ? dy : 0);
+        }
 
         public ZoneArea Copy()
         {
@@ -154,6 +172,7 @@ namespace ClickPorColor.Core
     /// <summary>Códigos de tecla de Windows usados como valores por defecto.</summary>
     public static class DefaultKeys
     {
+        public const int Ctrl = 0x11;
         public const int F6 = 0x75;
         public const int F7 = 0x76;
         public const int F8 = 0x77;
@@ -165,6 +184,11 @@ namespace ClickPorColor.Core
         public string CurrentProfile = "";
         public int ToggleKey = DefaultKeys.F6;
         public int StopKey = DefaultKeys.F8;
+        /// <summary>Con esta tecla pulsada se mueven las zonas con el ratón. 0 = ninguna.</summary>
+        public int MoveKey = DefaultKeys.Ctrl;
+
+        /// <summary>La tecla de mover, o 0 si este perfil ya la usa como tecla de permiso.</summary>
+        public int MoveKeyFor(Profile p) => p.Mode == ClickMode.HoldKey && p.HoldKey == MoveKey ? 0 : MoveKey;
 
         [XmlIgnore]
         public Profile Current =>

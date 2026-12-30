@@ -44,9 +44,7 @@ namespace ClickPorColor.Native
             {
                 MoveTo(p);
                 Thread.Sleep(phaseMs);
-                // Si el usuario ha movido el ratón en esa espera, el clic no debe caer en otro sitio.
                 early = CursorReturn.HandMove(p, Position);
-                if (!early.IsEmpty) MoveTo(p);
             }
 
             // Con los botones intercambiados en Windows (zurdos), SendInput también los intercambia.
@@ -58,6 +56,12 @@ namespace ClickPorColor.Native
             for (int i = 0; i < (twice ? 2 : 1); i++)
             {
                 if (i > 0) Thread.Sleep(phaseMs);
+                // Si algo ha movido el cursor en la espera, el clic caería en otra ventana: antes que eso, no se hace.
+                if (moveTo is Point target && !Reach(target))
+                {
+                    ok = false;
+                    break;
+                }
                 ok &= Send(down);
                 Thread.Sleep(phaseMs);
                 ok &= Send(up);
@@ -74,6 +78,31 @@ namespace ClickPorColor.Native
                 MoveTo(left);
             }
             return ok;
+        }
+
+        /// <summary>
+        /// Manda un movimiento de cero píxeles. Windows solo deja cambiar la ventana activa al programa que ha
+        /// generado la última entrada.
+        /// </summary>
+        public static void Nudge() => Send(0);
+
+        // Con la pantalla ampliada, Windows puede redondear la posición.
+        private static bool IsAt(Point p)
+        {
+            Point now = Position;
+            return Math.Abs(now.X - p.X) <= 2 && Math.Abs(now.Y - p.Y) <= 2;
+        }
+
+        /// <summary>Se asegura de que el cursor está en un punto. false si otro programa no lo suelta.</summary>
+        private static bool Reach(Point p)
+        {
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                if (IsAt(p)) return true;
+                if (attempt > 0) Thread.Sleep(2);
+                MoveTo(p);
+            }
+            return IsAt(p);
         }
 
         private static bool Send(uint flags)

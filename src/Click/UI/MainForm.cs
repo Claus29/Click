@@ -78,6 +78,7 @@ namespace ClickPorColor.UI
         private readonly ComboBox _double = Choice(90, "Simple", "Doble");
 
         private readonly CheckBox _returnMouse = new CheckBox { Text = "Devolver el ratón a su sitio después de cada clic", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
+        private readonly CheckBox _returnWindow = new CheckBox { Text = "Al terminar, volver a la ventana que estabas usando", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
 
         private readonly NumericUpDown _still = Number(0, Limits.MaxStill), _keyboardStill = Number(0, Limits.MaxStill);
 
@@ -200,7 +201,7 @@ namespace ClickPorColor.UI
                 Theme.Row(Theme.Label("Tolerancia"), _tolerance, Theme.Label("%     Mínimo de la zona"), _minPercent, Theme.Label("%")));
             Control click = Theme.Section("3. Dónde y cómo hace clic",
                 _targetPoint, Theme.Row(_targetCenter, _targetCursor), _follow,
-                Theme.Row(Theme.Label("Botón"), _button, Theme.Label("Clic"), _double), _returnMouse,
+                Theme.Row(Theme.Label("Botón"), _button, Theme.Label("Clic"), _double), _returnMouse, _returnWindow,
                 Theme.Row(Theme.Label("Esperar sin tocar ratón"), _still, Theme.Label("ms, teclado"), _keyboardStill, Theme.Label("ms")));
             Control pace = Theme.Section("4. Ritmo",
                 Theme.Row(Theme.Label("Un clic cada"), _interval, Theme.Label("ms"), _rateText),
@@ -294,6 +295,7 @@ namespace ClickPorColor.UI
             foreach (NumericUpDown number in new[] { _tolerance, _minPercent, _interval, _delay, _maxClicks, _still, _keyboardStill })
                 number.ValueChanged += (s, e) => ReadControls();
             _returnMouse.CheckedChanged += (s, e) => ReadControls();
+            _returnWindow.CheckedChanged += (s, e) => ReadControls();
             foreach (ComboBox combo in new[] { _button, _double, _holdKey, _toggleKey, _stopKey, _moveKey, _offKey })
                 combo.SelectedIndexChanged += (s, e) => ReadControls();
 
@@ -323,6 +325,7 @@ namespace ClickPorColor.UI
             _button.SelectedIndex = (int)p.Button;
             _double.SelectedIndex = p.DoubleClick ? 1 : 0;
             _returnMouse.Checked = p.ReturnMouse;
+            _returnWindow.Checked = p.ReturnWindow;
             _still.Value = p.StillMs;
             _keyboardStill.Value = p.KeyboardStillMs;
             _interval.Value = p.IntervalMs;
@@ -389,6 +392,7 @@ namespace ClickPorColor.UI
             p.Button = (ClickButton)_button.SelectedIndex;
             p.DoubleClick = _double.SelectedIndex == 1;
             p.ReturnMouse = _returnMouse.Checked;
+            p.ReturnWindow = _returnWindow.Checked;
             p.StillMs = (int)_still.Value;
             p.KeyboardStillMs = (int)_keyboardStill.Value;
             p.IntervalMs = (int)_interval.Value;

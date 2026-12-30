@@ -72,6 +72,10 @@ namespace ClickPorColor
         private const int RunningPollMs = 20;
         private const int IdlePollMs = 100;
         private const int PreviewEveryMs = 90;
+        // Con más espera que esta entre un clic y otro, la ventana del usuario se devuelve también entre medias.
+        private const int LongWaitMs = 1500;
+        // Alt y las dos teclas de Windows: con ellas se cambia de ventana.
+        private static readonly int[] SwitchKeys = { 0x12, 0x5B, 0x5C };
         private const int MaxPreviewSide = 240;
 
         private readonly Thread _thread;
@@ -91,6 +95,7 @@ namespace ClickPorColor
         private volatile bool _adjusting;
         private PanicCorner? _corner;
         private HandActivity? _hand;
+        private readonly WindowReturn _window = new WindowReturn();
 
         public Engine(EngineConfig config)
         {
@@ -186,6 +191,8 @@ namespace ClickPorColor
             _hand.Observe(cursor, buttonHeld, clock.Elapsed.TotalMilliseconds);
             if (running && hand != cursor) Mouse.MoveTo(hand); // no llegó a volver después del último clic
 
+            if (buttonHeld || SwitchKeys.Any(k => k != permission && IsDown(k))) _window.Forget();
+
             bool handBusy = false, typing = false;
             if (running)
             {
@@ -215,9 +222,11 @@ namespace ClickPorColor
                 {
                     int phase = ClickTiming.PhaseMs(profile.IntervalMs, profile.DoubleClick);
                     Point origin = _hand.Position(Mouse.Position);
+                    if (profile.ReturnWindow) _window.BeforeClick(Win32.GetForegroundWindow(), Native.Windows.RootAt(moveTo ?? origin));
                     if (!Mouse.Click(origin, moveTo, profile.Button == ClickButton.Right, profile.DoubleClick, phase, profile.ReturnMouse, out Point left, out bool handMoved))
                         status.Problem = "Windows ha rechazado el clic.";
                     _hand.AfterClick(moveTo ?? origin, left, handMoved, clock.Elapsed.TotalMilliseconds);
+                    _window.AfterClick(clock.Elapsed.TotalMilliseconds);
                     // Si el cursor ha vuelto, lo que haya cambiado de sitio sí es cosa del usuario.
                     if (moveTo is Point moved && !profile.ReturnMouse) _corner!.MovedByProgram(moved);
                 }
@@ -235,10 +244,18 @@ namespace ClickPorColor
                 status.ActiveZone = ZonePriority.None;
             }
             _status = status;
+            GiveWindowBack(status.State, pacer.TimeToNext(clock.Elapsed.TotalMilliseconds) ?? 0, clock.Elapsed.TotalMilliseconds);
 
-            if (!_running) return IdlePollMs;
+            if (!_running) return _window.Home == IntPtr.Zero ? IdlePollMs : RunningPollMs;
             if (handBusy || typing || adjusting) return RunningPollMs;
             return Math.Min(RunningPollMs, pacer.TimeToNext(clock.Elapsed.TotalMilliseconds) ?? RunningPollMs);
+        }
+
+        private void GiveWindowBack(EngineState state, double toNextClick, double nowMs)
+        {
+            bool moreClicks = state == EngineState.Clicking && toNextClick < LongWaitMs;
+            bool userWaiting = state != EngineState.Clicking && state != EngineState.Waiting;
+            if (_window.IsDue(moreClicks, userWaiting, Win32.GetForegroundWindow(), nowMs)) Native.Windows.Activate(_window.Home);
         }
 
         private bool CheckPanic(EngineConfig config, double nowMs)

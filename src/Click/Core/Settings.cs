@@ -87,6 +87,8 @@ namespace ClickPorColor.Core
         public bool DoubleClick;
         /// <summary>Después de cada clic, deja el ratón donde lo tenía el usuario.</summary>
         public bool ReturnMouse = true;
+        /// <summary>Al acabar los clics, vuelve a poner delante la ventana que usaba el usuario.</summary>
+        public bool ReturnWindow = true;
         /// <summary>Tiempo que el usuario debe llevar sin tocar el ratón antes de moverlo. 0 = no esperar.</summary>
         public int StillMs = 500;
         /// <summary>Tiempo que el usuario debe llevar sin tocar el teclado antes de un clic. 0 = no esperar.</summary>

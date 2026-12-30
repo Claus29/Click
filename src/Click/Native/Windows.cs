@@ -51,6 +51,22 @@ namespace ClickPorColor.Native
             return best;
         }
 
+        /// <summary>Pone delante una ventana. Windows puede negarse o tardar: hay que mirar después si lo ha hecho.</summary>
+        public static void Activate(IntPtr hwnd)
+        {
+            if (!Win32.IsWindow(hwnd) || !Win32.IsWindowVisible(hwnd) || Win32.IsIconic(hwnd)) return;
+            Mouse.Nudge();
+            if (Win32.SetForegroundWindow(hwnd)) return;
+
+            // Unido a la ventana activa, el cambio cuenta como hecho por ella. Si no responde, nos dejaría colgados.
+            IntPtr active = Win32.GetForegroundWindow();
+            if (active == IntPtr.Zero || Win32.IsHungAppWindow(active) || Win32.IsHungAppWindow(hwnd)) return;
+            uint self = Win32.GetCurrentThreadId(), other = Win32.GetWindowThreadProcessId(active, out _);
+            if (!Win32.AttachThreadInput(self, other, true)) return;
+            try { Win32.SetForegroundWindow(hwnd); }
+            finally { Win32.AttachThreadInput(self, other, false); }
+        }
+
         /// <summary>true si la ventana de ese punto es de administrador y este programa no: Windows descartaría los clics.</summary>
         public static bool IsMorePrivilegedAt(Point p)
         {

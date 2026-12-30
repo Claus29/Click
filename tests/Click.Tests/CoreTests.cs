@@ -610,3 +610,75 @@ public class OffZoneTests
         Assert.Equal(DefaultKeys.Shift, settings.MoveKeyFor(p));
     }
 }
+
+public class WindowReturnTests
+{
+    private static readonly IntPtr Chat = new IntPtr(1), Game = new IntPtr(2), Popup = new IntPtr(3);
+
+    /// <summary>El usuario está en Chat y se hacen tres clics en Game, a los 0, 100 y 200 ms.</summary>
+    private static WindowReturn AfterThreeClicks()
+    {
+        var w = new WindowReturn();
+        for (int i = 0; i < 3; i++)
+        {
+            w.BeforeClick(i == 0 ? Chat : Game, Game);
+            w.AfterClick(i * 100);
+            Assert.False(w.IsDue(true, false, Game, i * 100 + 50)); // nunca entre clic y clic
+        }
+        return w;
+    }
+
+    [Fact]
+    public void Devuelve_la_ventana_un_momento_despues_del_ultimo_clic()
+    {
+        WindowReturn w = AfterThreeClicks();
+        Assert.False(w.IsDue(false, false, Game, 499));
+        Assert.True(w.IsDue(false, false, Game, 500));
+        Assert.Equal(Chat, w.Home);
+        Assert.False(w.IsDue(false, false, Chat, 520)); // ya está delante
+        Assert.Equal(IntPtr.Zero, w.Home);
+        Assert.False(w.IsDue(false, false, Game, 5000)); // después, no se mete en nada
+    }
+
+    [Fact]
+    public void Si_el_usuario_escribe_no_espera() => Assert.True(AfterThreeClicks().IsDue(false, true, Game, 210));
+
+    [Fact]
+    public void Si_el_usuario_elige_otra_ventana_se_respeta()
+    {
+        WindowReturn w = AfterThreeClicks();
+        w.Forget();
+        Assert.False(w.IsDue(false, false, Game, 900));
+    }
+
+    [Fact]
+    public void Si_ya_estaba_en_la_ventana_del_clic_no_hace_nada()
+    {
+        var w = new WindowReturn();
+        w.BeforeClick(Game, Game);
+        w.AfterClick(0);
+        Assert.False(w.IsDue(false, false, Popup, 400)); // lo que haya abierto el clic se queda delante
+    }
+
+    [Fact]
+    public void Si_windows_no_deja_no_insiste_para_siempre()
+    {
+        WindowReturn w = AfterThreeClicks();
+        Assert.True(w.IsDue(false, false, Game, 500));
+        Assert.True(w.IsDue(false, false, Game, 1000));
+        Assert.False(w.IsDue(false, false, Game, 1100));
+        Assert.Equal(IntPtr.Zero, w.Home);
+    }
+
+    [Fact]
+    public void Si_vuelve_el_color_antes_de_devolverla_recuerda_la_primera()
+    {
+        WindowReturn w = AfterThreeClicks();
+        Assert.False(w.IsDue(false, false, Game, 300));
+        w.BeforeClick(Game, Game);
+        w.AfterClick(400);
+        Assert.False(w.IsDue(false, false, Game, 600));
+        Assert.True(w.IsDue(false, false, Game, 700));
+        Assert.Equal(Chat, w.Home);
+    }
+}

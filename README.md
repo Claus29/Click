@@ -13,6 +13,7 @@ Como no lleva firma digital, la primera vez Windows puede avisar: **Más informa
    pulsa el botón y haz clic sobre él. Cada zona tiene sus colores, su tolerancia y su mínimo, y puede llevar varios colores.
 3. **Marcar punto**: haz clic donde el programa tiene que pulsar para esa zona.
    Después de cada clic el ratón vuelve a donde lo tenías; se puede desactivar.
+   Al terminar los clics, también vuelve a ponerse delante la ventana que estabas usando; se puede desactivar.
    Mientras muevas el ratón o tengas un botón pulsado, Click espera: actúa cuando lleva medio segundo quieto.
    Si tocas el teclado, espera a que lleves 4 segundos sin escribir (solo mira cuándo, no qué tecla).
    Los dos tiempos se cambian en «Esperar sin tocar ratón… teclado» (0 = no esperar).
@@ -35,6 +36,13 @@ por ejemplo si en tu juego usas Ctrl.
 Mantén pulsado **Mayús** y haz **clic** en un recuadro: se queda en su sitio, en gris, y Click no hace caso de su color.
 Otro clic igual la vuelve a activar. También se puede con la casilla **Activada** de cada zona, y la tecla se cambia en
 «Desactivar». Las zonas desactivadas siguen así al cerrar y abrir el programa.
+
+## Volver a tu ventana
+
+Un clic en otro programa lo pone delante y te quita la ventana en la que estabas. Cuando ya no queda ningún color que
+pulsar, Click te la devuelve, para que sigas escribiendo donde lo dejaste. Si a mitad de los clics tocas el teclado o
+mueves el ratón, te la devuelve en ese momento. Si entre medias eliges tú otra ventana, se queda la que has elegido.
+Con más de segundo y medio entre clic y clic, la devuelve también entre uno y otro.
 
 ## Prioridad entre las zonas
 

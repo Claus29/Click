@@ -59,6 +59,9 @@ namespace ClickPorColor
         public int ActiveZone = ZonePriority.None;
         public string? Problem;
         public int Clicks;
+        /// <summary>La ventana elegida y lo que ocupa, si se trabaja solo en una y se puede leer.</summary>
+        public IntPtr Window;
+        public Rectangle WindowArea;
         /// <summary>Por el mismo orden que las del perfil.</summary>
         public ZoneStatus[] Zones = new ZoneStatus[0];
     }
@@ -71,9 +74,13 @@ namespace ClickPorColor
     {
         private const int RunningPollMs = 20;
         private const int IdlePollMs = 100;
+        // Parado, leer la ventana elegida solo sirve para enseñar el color, y cuesta más que leer la pantalla.
+        private const int IdleInsideMs = 250;
         private const int PreviewEveryMs = 90;
         // Con más espera que esta entre un clic y otro, la ventana del usuario se devuelve también entre medias.
         private const int LongWaitMs = 1500;
+        // Si el usuario acaba de tocar un botón o Alt, la ventana que aparezca es la que ha elegido él.
+        private const int ChoiceMs = 1000;
         // Alt y las dos teclas de Windows: con ellas se cambia de ventana.
         private static readonly int[] SwitchKeys = { 0x12, 0x5B, 0x5C };
         private const int MaxPreviewSide = 240;
@@ -96,6 +103,10 @@ namespace ClickPorColor
         private PanicCorner? _corner;
         private HandActivity? _hand;
         private readonly WindowReturn _window = new WindowReturn();
+        private double _lastChoice = -ChoiceMs;
+        private IntPtr _activeBefore;
+        private readonly WindowTracker _chosen = new WindowTracker();
+        private readonly WindowReader _inside = new WindowReader();
 
         public Engine(EngineConfig config)
         {
@@ -163,6 +174,7 @@ namespace ClickPorColor
             }
             foreach (ZoneWatcher watcher in _watchers) watcher.Dispose();
             _together.Dispose();
+            _inside.Dispose();
         }
 
         private double Step(Stopwatch clock, ref double lastPreview)
@@ -175,23 +187,35 @@ namespace ClickPorColor
             if (priority.Zones != zones.Count) _priority = priority = new ZonePriority(zones.Count);
             bool running = _running;
 
+            bool background = profile.Background != null;
             if (running) running = !CheckPanic(config, clock.Elapsed.TotalMilliseconds);
 
             bool preview = clock.Elapsed.TotalMilliseconds - lastPreview >= PreviewEveryMs;
             if (preview) lastPreview = clock.Elapsed.TotalMilliseconds;
 
             // La tecla se mira también aquí: hay que dejar de hacer clic antes de que aparezcan las asas.
-            bool adjusting = _adjusting || config.AdjustKeys.Any(IsDown);
-            var status = new EngineStatus { Config = config, Zones = Look(config, preview, adjusting) };
+            var status = new EngineStatus { Config = config };
+            if (background) status.Window = _chosen.Find(profile.Background!);
+            bool adjusting = _adjusting || config.AdjustKeys.Any(IsDown) && CanAdjust(profile, status.Window);
+            double readStart = clock.Elapsed.TotalMilliseconds;
+            status.Zones = background ? LookInside(config, preview, status) : Look(config, preview, adjusting);
+            // Leer una ventana entera puede costar: que no se coma más de la mitad del tiempo.
+            double rest = background ? clock.Elapsed.TotalMilliseconds - readStart : 0;
             bool[] present = status.Zones.Select(z => z.ColorPresent).ToArray();
 
             int permission = profile.Mode == ClickMode.HoldKey ? profile.HoldKey : 0;
             bool buttonHeld = _listener.TakeActivity(permission) | Mouse.IsButtonHeld(permission);
             Point cursor = Mouse.Position, hand = _hand!.Position(cursor);
             _hand.Observe(cursor, buttonHeld, clock.Elapsed.TotalMilliseconds);
-            if (running && hand != cursor) Mouse.MoveTo(hand); // no llegó a volver después del último clic
+            if (running && !background && hand != cursor) Mouse.MoveTo(hand); // no llegó a volver después del último clic
 
-            if (buttonHeld || SwitchKeys.Any(k => k != permission && IsDown(k))) _window.Forget();
+            // En segundo plano se sigue pulsando mientras el usuario trabaja: un botón en su misma ventana no es cambiar a otra.
+            bool choosing = buttonHeld && (!background || Native.Windows.RootAt(cursor) != _activeBefore);
+            if (choosing || SwitchKeys.Any(k => k != permission && IsDown(k)))
+            {
+                _window.Forget();
+                _lastChoice = clock.Elapsed.TotalMilliseconds;
+            }
 
             bool handBusy = false, typing = false;
             if (running)
@@ -208,6 +232,9 @@ namespace ClickPorColor
                 if (active != ZonePriority.None)
                 {
                     moveTo = TargetPoint(profile, zones[active], status.Zones[active]);
+                }
+                if (active != ZonePriority.None && !background)
+                {
                     blocked = !adjusting && Native.Windows.IsOwnAt(moveTo ?? Mouse.Position);
                     if (blocked) status.Problem = "El punto de clic cae sobre la ventana de Click: apártala.";
                     // Mientras el usuario esté usando el ratón, no se le quita de las manos.
@@ -221,14 +248,8 @@ namespace ClickPorColor
                 if (pacer.Step(clock.Elapsed.TotalMilliseconds, active, keyOk && !blocked, handBusy || typing || adjusting) && _running)
                 {
                     int phase = ClickTiming.PhaseMs(profile.IntervalMs, profile.DoubleClick);
-                    Point origin = _hand.Position(Mouse.Position);
-                    if (profile.ReturnWindow) _window.BeforeClick(Win32.GetForegroundWindow(), Native.Windows.RootAt(moveTo ?? origin));
-                    if (!Mouse.Click(origin, moveTo, profile.Button == ClickButton.Right, profile.DoubleClick, phase, profile.ReturnMouse, out Point left, out bool handMoved))
-                        status.Problem = "Windows ha rechazado el clic.";
-                    _hand.AfterClick(moveTo ?? origin, left, handMoved, clock.Elapsed.TotalMilliseconds);
-                    _window.AfterClick(clock.Elapsed.TotalMilliseconds);
-                    // Si el cursor ha vuelto, lo que haya cambiado de sitio sí es cosa del usuario.
-                    if (moveTo is Point moved && !profile.ReturnMouse) _corner!.MovedByProgram(moved);
+                    if (background) ClickInside(profile, status, moveTo!.Value, phase, clock);
+                    else ClickOnScreen(profile, status, moveTo, phase, clock);
                 }
 
                 status.State = active == ZonePriority.None || blocked ? EngineState.Waiting
@@ -244,11 +265,57 @@ namespace ClickPorColor
                 status.ActiveZone = ZonePriority.None;
             }
             _status = status;
-            GiveWindowBack(status.State, pacer.TimeToNext(clock.Elapsed.TotalMilliseconds) ?? 0, clock.Elapsed.TotalMilliseconds);
+            if (background) KeepUserWindow(status.Window, clock.Elapsed.TotalMilliseconds);
+            else GiveWindowBack(status.State, pacer.TimeToNext(clock.Elapsed.TotalMilliseconds) ?? 0, clock.Elapsed.TotalMilliseconds);
 
-            if (!_running) return _window.Home == IntPtr.Zero ? IdlePollMs : RunningPollMs;
-            if (handBusy || typing || adjusting) return RunningPollMs;
-            return Math.Min(RunningPollMs, pacer.TimeToNext(clock.Elapsed.TotalMilliseconds) ?? RunningPollMs);
+            if (!_running) return Math.Max(rest, _window.Home != IntPtr.Zero ? RunningPollMs : background ? IdleInsideMs : IdlePollMs);
+            if (handBusy || typing || adjusting) return Math.Max(rest, RunningPollMs);
+            return Math.Max(rest, Math.Min(RunningPollMs, pacer.TimeToNext(clock.Elapsed.TotalMilliseconds) ?? RunningPollMs));
+        }
+
+        private void ClickOnScreen(Profile profile, EngineStatus status, Point? moveTo, int phase, Stopwatch clock)
+        {
+            Point origin = _hand!.Position(Mouse.Position);
+            if (profile.ReturnWindow) _window.BeforeClick(Win32.GetForegroundWindow(), Native.Windows.RootAt(moveTo ?? origin));
+            if (!Mouse.Click(origin, moveTo, profile.Button == ClickButton.Right, profile.DoubleClick, phase, profile.ReturnMouse, out Point left, out bool handMoved))
+                status.Problem = "Windows ha rechazado el clic.";
+            _hand.AfterClick(moveTo ?? origin, left, handMoved, clock.Elapsed.TotalMilliseconds);
+            _window.AfterClick(clock.Elapsed.TotalMilliseconds);
+            // Si el cursor ha vuelto, lo que haya cambiado de sitio sí es cosa del usuario.
+            if (moveTo is Point moved && !profile.ReturnMouse) _corner!.MovedByProgram(moved);
+        }
+
+        private void ClickInside(Profile profile, EngineStatus status, Point point, int phase, Stopwatch clock)
+        {
+            IntPtr active = Win32.GetForegroundWindow();
+            if (active != status.Window)
+            {
+                _window.Forget();
+                if (profile.ReturnWindow && clock.Elapsed.TotalMilliseconds - _lastChoice >= ChoiceMs) _window.BeforeClick(active, status.Window);
+            }
+            if (!BackgroundMouse.Click(status.Window, point, profile.Button == ClickButton.Right, profile.DoubleClick, phase))
+                status.Problem = "Windows no deja hacer clic en esa ventana.";
+            _window.AfterClick(clock.Elapsed.TotalMilliseconds);
+        }
+
+        /// <summary>Un clic en segundo plano no debería cambiar de ventana, pero algún programa se pone delante al recibirlo.</summary>
+        private void KeepUserWindow(IntPtr clicked, double nowMs)
+        {
+            IntPtr active = Win32.GetForegroundWindow();
+            _activeBefore = active;
+            bool taken = active != IntPtr.Zero && active != _window.Home && Native.Windows.SameProcess(active, clicked);
+            if (_window.IsDueInBackground(taken, nowMs)) Native.Windows.Activate(_window.Home);
+        }
+
+        /// <summary>
+        /// Trabajando en una sola ventana, el usuario usa las demás con normalidad: sus Ctrl y Mayús solo cuentan si está en
+        /// esa o en la de Click.
+        /// </summary>
+        public static bool CanAdjust(Profile profile, IntPtr window)
+        {
+            if (profile.Background == null) return true;
+            IntPtr active = Win32.GetForegroundWindow();
+            return active != IntPtr.Zero && (active == window || Native.Windows.IsOwn(active));
         }
 
         private void GiveWindowBack(EngineState state, double toNextClick, double nowMs)
@@ -266,7 +333,8 @@ namespace ClickPorColor
                 Stop("Parada de emergencia.");
                 return true;
             }
-            if (_corner!.Observe(Mouse.Position, nowMs))
+            // En segundo plano el ratón es solo del usuario: llevarlo a la esquina no es una emergencia.
+            if (config.Profile.Background == null && _corner!.Observe(Mouse.Position, nowMs))
             {
                 Stop("Parado: ratón en la esquina superior izquierda.");
                 return true;
@@ -294,13 +362,66 @@ namespace ClickPorColor
             ZoneStatus? last = shown >= 0 && shown < _status.Zones.Length ? _status.Zones[shown] : null;
             foreach (int i in visible)
                 _watchers[i].Read(together, zones[i], config.Colors[i], result[i], i == shown, refreshPreview ? null : last);
+            IgnoreOff(zones, result);
+            return result;
+        }
+
+        /// <summary>Lee las zonas dentro de la ventana elegida, aunque otra la tape.</summary>
+        private ZoneStatus[] LookInside(EngineConfig config, bool refreshPreview, EngineStatus status)
+        {
+            List<ZoneArea> zones = config.Profile.Zones;
+            while (_watchers.Count < zones.Count) _watchers.Add(new ZoneWatcher());
+            ZoneStatus[] result = zones.Select(z => new ZoneStatus()).ToArray();
+
+            status.Problem = Native.Windows.WhyNot(status.Window);
+            if (status.Problem == null && !_inside.Read(status.Window)) status.Problem = "No se puede leer la ventana elegida.";
+            if (status.Problem != null)
+            {
+                status.Window = IntPtr.Zero;
+                return result;
+            }
+            status.WindowArea = _inside.Area;
+            if (_inside.IsBlack) status.Problem = "La ventana elegida sale en negro: no se deja leer en segundo plano.";
+
+            int shown = _previewZone;
+            ZoneStatus? last = shown >= 0 && shown < _status.Zones.Length ? _status.Zones[shown] : null;
+            for (int i = 0; i < zones.Count; i++)
+            {
+                if (LocateInside(config.Profile.Background!, status.WindowArea, zones[i], result[i]))
+                    _watchers[i].Read(_inside, zones[i], config.Colors[i], result[i], i == shown, refreshPreview ? null : last);
+            }
+            IgnoreOff(zones, result);
+            return result;
+        }
+
+        private static bool LocateInside(WindowRef chosen, Rectangle window, ZoneArea zone, ZoneStatus status)
+        {
+            if (!zone.Exists) return false;
+            if (!chosen.SameProgram(zone.Window))
+            {
+                status.Problem = "No es de la ventana elegida. Márcala en ella con «Cambiar sitio».";
+                return false;
+            }
+            var offset = new Point(window.X - zone.Window!.X, window.Y - zone.Window.Y);
+            var area = new Rectangle(zone.X + offset.X, zone.Y + offset.Y, zone.Width, zone.Height);
+            if (!window.Contains(area))
+            {
+                status.Problem = "Se sale de la ventana elegida: ¿ha cambiado de tamaño?";
+                return false;
+            }
+            status.Area = area;
+            status.Offset = offset;
+            return true;
+        }
+
+        private static void IgnoreOff(List<ZoneArea> zones, ZoneStatus[] result)
+        {
             for (int i = 0; i < zones.Count; i++)
             {
                 if (!zones[i].Off) continue;
                 result[i].ColorPresent = false;
                 result[i].Problem = null;
             }
-            return result;
         }
 
         /// <summary>Busca y lee una zona. Guarda entre lecturas la memoria de imagen y la ventana que sigue.</summary>
@@ -343,7 +464,7 @@ namespace ClickPorColor
 
             /// <param name="together">Captura que ya incluye esta zona, o null para leerla aparte.</param>
             /// <param name="last">Lectura anterior de la que se puede aprovechar la imagen, o null.</param>
-            public void Read(ScreenReader? together, ZoneArea zone, int[] colors, ZoneStatus status, bool preview, ZoneStatus? last)
+            public void Read(IPixels? together, ZoneArea zone, int[] colors, ZoneStatus status, bool preview, ZoneStatus? last)
             {
                 if (together == null && !_own.Read(status.Area))
                 {

@@ -44,6 +44,23 @@ pulsar, Click te la devuelve, para que sigas escribiendo donde lo dejaste. Si a 
 mueves el ratón, te la devuelve en ese momento. Si entre medias eliges tú otra ventana, se queda la que has elegido.
 Con más de segundo y medio entre clic y clic, la devuelve también entre uno y otro.
 
+## Trabajar en una ventana tapada, sin usar tu ratón
+
+En **Ventana** (apartado 1) elige el programa donde están los colores. Desde ese momento Click trabaja solo dentro de él:
+
+- Lee los colores aunque otra ventana lo tape y hace los clics sin mover tu ratón ni quitarte la ventana que usas.
+- Los recuadros quedan pegados a esa ventana: lo que la tape los tapa también.
+- Al añadir una zona, un color o un punto se ve esa ventana entera, aunque esté tapada, y solo se puede marcar en ella.
+- No espera a que dejes el ratón o el teclado, y la esquina de emergencia no actúa: para parar, **F6** o **F8**.
+
+Tiene que estar **abierta, no minimizada**: minimizada no se dibuja y no hay color que leer.
+
+**Probar** manda un solo clic a la zona elegida. Si no hace nada, ese programa no acepta clics en segundo plano (muchos juegos
+leen el ratón directamente): vuelve a «Toda la pantalla». Los navegadores pueden dejar de dibujar cuando quedan tapados del
+todo: si el color no cambia, deja a la vista un trozo de su ventana.
+
+Las zonas que ya tenías en ese programa valen igual. Las de otros programas se avisan, para que les cambies el sitio o las desactives.
+
 ## Prioridad entre las zonas
 
 Manda la de más arriba en la lista. Si varias tienen su color a la vez, se pulsa solo la primera; las demás esperan
@@ -81,7 +98,8 @@ actualizado, con tus ajustes. Si algo falla, se queda la versión que tenías. E
 - **La ventana se mueve**: activa «Cada zona sigue a la ventana de su programa». Sigue la posición, no los cambios de tamaño.
 - **No hace clic en un programa abierto como administrador**: abre Click también como administrador.
 - **La zona sale en negro**: algunos juegos a pantalla completa no se dejan leer. Ponlos en ventana o en ventana sin bordes.
-- La zona se lee tal como se ve: si otra ventana la tapa, el programa ve esa otra ventana.
+- Con «Toda la pantalla», la zona se lee tal como se ve: si otra ventana la tapa, el programa ve esa otra ventana.
+- **Una ventana elegida sale en negro o no recoge los clics**: su programa no admite el segundo plano. Usa «Toda la pantalla».
 - Algunos juegos prohíben los autoclickers y pueden sancionar la cuenta. Click no intenta ocultarse.
 
 ## Publicar una versión nueva

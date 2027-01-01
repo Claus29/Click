@@ -682,3 +682,90 @@ public class WindowReturnTests
         Assert.Equal(Chat, w.Home);
     }
 }
+
+public class ChosenWindowTests
+{
+    private static WindowRef Game(string title = "Juego") => new WindowRef { Process = "juego", ClassName = "Unity", Title = title };
+
+    [Fact]
+    public void Choosing_a_window_takes_the_mouse_out_of_the_profile()
+    {
+        var profile = new Profile { Target = ClickTarget.Cursor };
+        profile.WorkIn(Game());
+        Assert.True(profile.FollowWindow);
+        Assert.Equal(ClickTarget.ZoneCenter, profile.Target);
+
+        profile.WorkIn(null);
+        Assert.Null(profile.Background);
+    }
+
+    [Fact]
+    public void A_copy_of_the_profile_keeps_its_own_window()
+    {
+        var profile = new Profile();
+        profile.WorkIn(Game());
+        Profile copy = profile.Copy("otro");
+        copy.Background!.Title = "cambiado";
+        Assert.Equal("Juego", profile.Background!.Title);
+    }
+
+    [Fact]
+    public void A_new_title_is_still_the_same_program()
+    {
+        Assert.True(Game("Nivel 1").SameProgram(Game("Nivel 2")));
+        Assert.False(Game("Nivel 1").SameWindow(Game("Nivel 2")));
+        Assert.False(Game().SameProgram(null));
+    }
+
+    [Fact]
+    public void Two_windows_with_the_same_title_are_told_apart()
+    {
+        WindowRef first = Game(), second = Game();
+        first.Handle = new IntPtr(1);
+        second.Handle = new IntPtr(2);
+        Assert.False(first.SameWindow(second));
+        Assert.True(first.SameWindow(first.Copy()));
+    }
+
+    [Fact]
+    public void The_chosen_window_is_saved()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "perfiles.xml");
+        var settings = new AppSettings { Profiles = { new Profile() } };
+        WindowRef game = Game();
+        game.Handle = new IntPtr(5);
+        settings.Profiles[0].WorkIn(game);
+        settings.Save(path);
+        WindowRef? loaded = AppSettings.Load(path).Current.Background;
+        Directory.Delete(Path.GetDirectoryName(path)!, true);
+        Assert.True(game.SameProgram(loaded));
+        Assert.Equal(IntPtr.Zero, loaded!.Handle);
+    }
+
+    [Fact]
+    public void Points_are_scaled_for_programs_that_windows_enlarges()
+    {
+        var map = new WindowMap(new Rectangle(150, 300, 1500, 900), new Rectangle(100, 200, 1000, 600));
+        Assert.Equal(new Point(100, 200), map.ToOwn(new Point(150, 300)));
+        Assert.Equal(new Point(600, 500), map.ToOwn(new Point(900, 750)));
+        Assert.Equal(new Point(1099, 799), map.ToOwn(new Point(1649, 1199)));
+        Assert.False(map.SameSize);
+    }
+
+    [Fact]
+    public void In_the_background_the_window_only_comes_back_if_the_clicked_program_took_it()
+    {
+        var window = new WindowReturn();
+        window.BeforeClick(new IntPtr(1), new IntPtr(2));
+        window.AfterClick(1000);
+        Assert.False(window.IsDueInBackground(false, 1010));
+        Assert.True(window.IsDueInBackground(true, 1050));
+        Assert.False(window.IsDueInBackground(true, 1050 + WindowReturn.GiveUpMs));
+        Assert.Equal(IntPtr.Zero, window.Home);
+
+        window.BeforeClick(new IntPtr(1), new IntPtr(2));
+        window.AfterClick(3000);
+        Assert.False(window.IsDueInBackground(false, 3000 + WindowReturn.QuietMs));
+        Assert.False(window.IsDueInBackground(true, 3000 + WindowReturn.QuietMs + 10)); // ya no es cosa del clic
+    }
+}

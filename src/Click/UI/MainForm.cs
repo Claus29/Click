@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -53,7 +55,9 @@ namespace ClickPorColor.UI
         private readonly ComboBox _profiles = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200, Margin = new Padding(0, 4, 8, 3) };
 
         // Zonas
-        private readonly ZoneList _zoneList = new ZoneList { Size = new Size(358, 112), Margin = new Padding(0, 0, 0, 4) };
+        private readonly ComboBox _windows = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300, DropDownWidth = 460, MaxDropDownItems = 15, Margin = new Padding(0, 2, 0, 4) };
+        private readonly WindowTracker _chosen = new WindowTracker();
+        private readonly ZoneList _zoneList = new ZoneList { Size = new Size(358, 90), Margin = new Padding(0, 0, 0, 4) };
         private readonly Button _addZone = Theme.Button("Añadir zona", true);
         private readonly Button _zoneUp = Theme.Button("Subir"), _zoneDown = Theme.Button("Bajar"), _removeZone = Theme.Button("Quitar");
         private readonly CheckBox _follow = new CheckBox { Text = "Cada zona sigue a la ventana de su programa", AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
@@ -61,7 +65,7 @@ namespace ClickPorColor.UI
         // La zona elegida en la lista
         private readonly Label _zoneTitle = new Label();
         private readonly ZonePanel _zonePanel = new ZonePanel();
-        private readonly Button _pickPoint = Theme.Button("Marcar punto");
+        private readonly Button _pickPoint = Theme.Button("Marcar punto"), _testClick = Theme.Button("Probar");
         private readonly Label _pointText = Theme.Label("", true);
         private readonly Button _pickColor = Theme.Button("Añadir color", true);
         private readonly Button _typeColor = Theme.Button("Escribir código");
@@ -195,9 +199,9 @@ namespace ClickPorColor.UI
             topRow.Controls.Add(_updateButton);
 
             Control zones = Theme.Section("1. Zonas: la de más arriba manda",
-                _zoneList, Theme.Row(_addZone, _zoneUp, _zoneDown, _removeZone));
+                Theme.Row(Theme.Label("Ventana"), _windows), _zoneList, Theme.Row(_addZone, _zoneUp, _zoneDown, _removeZone));
             Control zone = Theme.Section(_zoneTitle, _zonePanel,
-                Theme.Row(_pickColor, _typeColor, _zoneOn), _colors, Theme.Row(_pickPoint, _pointText),
+                Theme.Row(_pickColor, _typeColor, _zoneOn), _colors, Theme.Row(_pickPoint, _testClick, _pointText),
                 Theme.Row(Theme.Label("Tolerancia"), _tolerance, Theme.Label("%     Mínimo de la zona"), _minPercent, Theme.Label("%")));
             Control click = Theme.Section("3. Dónde y cómo hace clic",
                 _targetPoint, Theme.Row(_targetCenter, _targetCursor), _follow,
@@ -278,6 +282,9 @@ namespace ClickPorColor.UI
                 SaveSoon();
             };
 
+            _windows.DropDown += (s, e) => FillWindows();
+            _windows.SelectedIndexChanged += (s, e) => { if (!_loading) ChooseWindow(((WindowChoice)_windows.SelectedItem!).Window); };
+            _testClick.Click += (s, e) => TestClick();
             _zoneList.SelectedIndexChanged += (s, e) => { if (!_loading) ShowSelectedZone(); };
             _addZone.Click += (s, e) => AddZone();
             _zoneUp.Click += (s, e) => MoveZone(-1);
@@ -318,6 +325,7 @@ namespace ClickPorColor.UI
         {
             _loading = true;
             Profile p = Current;
+            WindowChoice.Show(_windows, p.Background);
             _follow.Checked = p.FollowWindow;
             _targetPoint.Checked = p.Target == ClickTarget.FixedPoint;
             _targetCenter.Checked = p.Target == ClickTarget.ZoneCenter;
@@ -375,6 +383,7 @@ namespace ClickPorColor.UI
             foreach (Control control in new Control[] { _zonePanel.Pick, _pickColor, _typeColor, _zoneOn, _tolerance, _minPercent, _removeZone })
                 control.Enabled = zone != null;
             _pickPoint.Enabled = zone != null && zone.Exists && Current.Target == ClickTarget.FixedPoint;
+            _testClick.Enabled = Current.Background != null && zone != null && zone.Exists && (zone.HasPoint || Current.Target == ClickTarget.ZoneCenter);
             _zoneUp.Enabled = SelectedIndex > 0;
             _zoneDown.Enabled = zone != null && SelectedIndex < Current.Zones.Count - 1;
         }
@@ -425,8 +434,10 @@ namespace ClickPorColor.UI
             SaveSoon();
 
             ShowZoneTexts();
-            _follow.Enabled = p.Zones.Any(z => z.Window != null);
-            _still.Enabled = _returnMouse.Enabled = p.Target != ClickTarget.Cursor;
+            bool screen = p.Background == null;
+            _follow.Enabled = screen && p.Zones.Any(z => z.Window != null);
+            _targetCursor.Enabled = _keyboardStill.Enabled = screen;
+            _still.Enabled = _returnMouse.Enabled = screen && p.Target != ClickTarget.Cursor;
             _holdKey.Enabled = p.Mode == ClickMode.HoldKey;
             double perSecond = 1000.0 / p.IntervalMs;
             _rateText.Text = perSecond >= 1 ? "≈ " + perSecond.ToString("0.#") + " por segundo"
@@ -470,10 +481,90 @@ namespace ClickPorColor.UI
 
         // ---------- Elegir sobre la pantalla ----------
 
+        private void FillWindows()
+        {
+            _loading = true;
+            WindowChoice.Fill(_windows, Current.Background, Current.Background is WindowRef chosen ? _chosen.Find(chosen) : IntPtr.Zero);
+            _loading = false;
+        }
+
+        private void ChooseWindow(WindowRef? window)
+        {
+            _engine.Stop();
+            // En una ventana las zonas van siempre con ella: se empieza a contar desde donde están ahora.
+            if (window != null && !Current.FollowWindow) SetFollow(true);
+            Current.WorkIn(window);
+            _loading = true;
+            _follow.Checked = Current.FollowWindow;
+            _targetCenter.Checked = Current.Target == ClickTarget.ZoneCenter;
+            _targetCursor.Checked = Current.Target == ClickTarget.Cursor;
+            _loading = false;
+            Apply();
+        }
+
+        /// <summary>La ventana elegida, lista para usarla. Si no se puede, avisa y devuelve cero.</summary>
+        private IntPtr ReadyWindow()
+        {
+            IntPtr window = _chosen.Find(Current.Background!);
+            string? problem = Native.Windows.WhyNot(window);
+            if (problem == null) return window;
+            Warn(problem);
+            return IntPtr.Zero;
+        }
+
+        /// <summary>Un solo clic en la zona elegida, para ver si ese programa los acepta en segundo plano.</summary>
+        private void TestClick()
+        {
+            if (!(Selected is ZoneArea zone) || Current.Background == null) return;
+            IntPtr window = ReadyWindow();
+            if (window == IntPtr.Zero) return;
+            if (!Current.Background.SameProgram(zone.Window))
+            {
+                Warn(NotInWindow(SelectedIndex));
+                return;
+            }
+            bool sent = BackgroundMouse.Click(window, PointOf(zone), Current.Button == ClickButton.Right, Current.DoubleClick, ClickTiming.PhaseMs(1000, false));
+            Notify(!sent ? "Windows no deja hacer clic en esa ventana." : "Clic de prueba enviado. Si no ha hecho nada, ese programa no los acepta así.");
+        }
+
+        private static string NotInWindow(int zone) =>
+            "La zona " + (zone + 1) + " no es de la ventana elegida. Pulsa «Cambiar sitio» para marcarla en ella, o desactívala.";
+
+        /// <summary>Imagen de la ventana elegida, o null si no se puede leer.</summary>
+        private Bitmap? TakePicture(IntPtr window, out Rectangle area)
+        {
+            using (var reader = new WindowReader())
+            {
+                bool ok = reader.Read(window);
+                area = reader.Area;
+                if (!ok || reader.IsBlack) return null;
+                var pixels = new int[area.Width * area.Height];
+                reader.CopyTo(pixels, area);
+                var picture = new Bitmap(area.Width, area.Height, PixelFormat.Format32bppRgb);
+                BitmapData data = picture.LockBits(new Rectangle(Point.Empty, area.Size), ImageLockMode.WriteOnly, PixelFormat.Format32bppRgb);
+                Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+                picture.UnlockBits(data);
+                return picture;
+            }
+        }
+
         /// <summary>Oculta el programa, congela la pantalla y deja elegir. onPicked se llama aún oculto.</summary>
         private void Pick(PickMode mode, int zone, Action<PickerForm> onPicked)
         {
             if (_picking) return;
+            Bitmap? picture = null;
+            Rectangle area = Rectangle.Empty;
+            if (Current.Background != null)
+            {
+                IntPtr window = ReadyWindow();
+                if (window == IntPtr.Zero) return;
+                picture = TakePicture(window, out area);
+                if (picture == null)
+                {
+                    Warn("Esa ventana sale en negro: su programa no se deja leer en segundo plano.\n\nElige «Toda la pantalla» para usarlo como siempre.");
+                    return;
+                }
+            }
             _picking = true;
             _engine.Stop();
             foreach (ZoneFrame frame in _frames) frame.Hide();
@@ -484,7 +575,7 @@ namespace ClickPorColor.UI
                 // Deja tiempo a la animación de Windows: si no, saldríamos en la captura.
                 Application.DoEvents();
                 Thread.Sleep(250);
-                using (var picker = new PickerForm(mode, zone + 1))
+                using (var picker = new PickerForm(mode, zone + 1, picture, area))
                 {
                     DialogResult result = picker.ShowDialog();
                     picker.Hide();
@@ -494,6 +585,7 @@ namespace ClickPorColor.UI
             }
             finally
             {
+                picture?.Dispose();
                 _picking = false;
                 Show();
                 Activate();
@@ -530,7 +622,14 @@ namespace ClickPorColor.UI
             zone.Width = z.Width;
             zone.Height = z.Height;
             var center = new Point(z.X + z.Width / 2, z.Y + z.Height / 2);
-            if (!Native.Windows.IsOwnAt(center))
+            if (Current.Background is WindowRef chosen)
+            {
+                IntPtr window = _chosen.Find(chosen);
+                if (Native.Windows.Describe(window) is WindowRef now) zone.Window = now;
+                // Un punto que era de otra ventana ya no sirve.
+                if (Native.Windows.TryGetArea(window, out Rectangle inside) && !inside.Contains(zone.PointX, zone.PointY)) zone.HasPoint = false;
+            }
+            else if (!Native.Windows.IsOwnAt(center))
             {
                 zone.Window = Native.Windows.Describe(center);
             }
@@ -619,7 +718,7 @@ namespace ClickPorColor.UI
             }
             _adjustKeyHeld.Start();
             // Una vez empezado, dura hasta soltar la tecla.
-            if (_adjust != Adjust.None || running || _adjustKeyHeld.ElapsedMilliseconds >= StoppedDelayMs && Win32.GetForegroundWindow() == Handle)
+            if (_adjust != Adjust.None || running && Engine.CanAdjust(Current, _engine.Status.Window) || _adjustKeyHeld.ElapsedMilliseconds >= StoppedDelayMs && Win32.GetForegroundWindow() == Handle)
                 _adjust = held;
             return _adjust;
         }
@@ -628,6 +727,7 @@ namespace ClickPorColor.UI
 
         private void ShowGrips(Rectangle[] areas)
         {
+            IntPtr window = Current.Background == null ? IntPtr.Zero : _engine.Status.Window;
             while (_grips.Count < areas.Length)
             {
                 int index = _grips.Count;
@@ -642,7 +742,7 @@ namespace ClickPorColor.UI
             for (int i = _grips.Count - 1; i >= 0; i--)
             {
                 _grips[i].Draggable = _adjust != Adjust.Switch;
-                _grips[i].Cover(i < areas.Length ? areas[i] : Rectangle.Empty, i < _frames.Count ? _frames[i].NumberSize : Size.Empty);
+                _grips[i].Cover(i < areas.Length ? areas[i] : Rectangle.Empty, i < _frames.Count ? _frames[i].NumberSize : Size.Empty, window);
             }
         }
 
@@ -659,6 +759,7 @@ namespace ClickPorColor.UI
             }
             Rectangle desktop = SystemInformation.VirtualScreen;
             _dragArea = _dragStartArea;
+            if (Current.Background != null && !_engine.Status.WindowArea.IsEmpty) desktop = _engine.Status.WindowArea;
             _dragArea.X = Limits.Clamp(_dragStartArea.X + moved.Width, desktop.Left, Math.Max(desktop.Left, desktop.Right - _dragArea.Width));
             _dragArea.Y = Limits.Clamp(_dragStartArea.Y + moved.Height, desktop.Top, Math.Max(desktop.Top, desktop.Bottom - _dragArea.Height));
             Current.Zones[_dragged].MoveFrom(_dragStart, _dragArea.X - _dragStartArea.X, _dragArea.Y - _dragStartArea.Y);
@@ -692,11 +793,22 @@ namespace ClickPorColor.UI
             // Que se repinte sin el asa. Sin atender mensajes mientras tanto: el refresco la volvería a poner.
             Thread.Sleep(120);
             var pixel = new int[1];
-            using (var reader = new ScreenReader())
+            var one = new Rectangle(point, new Size(1, 1));
+            if (Current.Background is WindowRef chosen)
             {
-                var one = new Rectangle(point, new Size(1, 1));
-                if (!reader.Read(one)) return;
-                reader.CopyTo(pixel, one);
+                using (var reader = new WindowReader())
+                {
+                    if (!reader.Read(_chosen.Find(chosen)) || !reader.Area.Contains(one)) return;
+                    reader.CopyTo(pixel, one);
+                }
+            }
+            else
+            {
+                using (var reader = new ScreenReader())
+                {
+                    if (!reader.Read(one)) return;
+                    reader.CopyTo(pixel, one);
+                }
             }
             string hex = ColorMatch.ToHex(pixel[0]);
             List<string> colors = Current.Zones[index].Colors;
@@ -727,7 +839,21 @@ namespace ClickPorColor.UI
         }
 
         /// <summary>Cuánto se ha movido la ventana seguida desde que se eligió la zona.</summary>
-        private Point CurrentOffset(ZoneArea zone) => Current.FollowWindow ? WindowOffset(zone) : Point.Empty;
+        private Point CurrentOffset(ZoneArea zone)
+        {
+            if (!(Current.Background is WindowRef chosen)) return Current.FollowWindow ? WindowOffset(zone) : Point.Empty;
+            return chosen.SameProgram(zone.Window) && Native.Windows.TryGetArea(_chosen.Find(chosen), out Rectangle area)
+                ? new Point(area.X - zone.Window!.X, area.Y - zone.Window.Y) : Point.Empty;
+        }
+
+        /// <summary>Dónde hace clic ahora una zona, en coordenadas de pantalla.</summary>
+        private Point PointOf(ZoneArea zone)
+        {
+            Point point = Current.Target == ClickTarget.FixedPoint ? new Point(zone.PointX, zone.PointY)
+                : new Point(zone.X + zone.Width / 2, zone.Y + zone.Height / 2);
+            point.Offset(CurrentOffset(zone));
+            return point;
+        }
 
         private static Point WindowOffset(ZoneArea zone) =>
             zone.Window != null && new WindowTracker().TryGetOffset(zone.Window, out Point offset) ? offset : Point.Empty;
@@ -894,10 +1020,7 @@ namespace ClickPorColor.UI
         private bool IsBlockedByAdministrator(ZoneArea zone)
         {
             if (!zone.Exists) return false;
-            Point target = Current.Target == ClickTarget.FixedPoint ? new Point(zone.PointX, zone.PointY)
-                : new Point(zone.X + zone.Width / 2, zone.Y + zone.Height / 2);
-            target.Offset(CurrentOffset(zone));
-            return Native.Windows.IsMorePrivilegedAt(target);
+            return Native.Windows.IsMorePrivileged(Current.Background is WindowRef chosen ? _chosen.Find(chosen) : Native.Windows.RootAt(PointOf(zone)));
         }
 
         private const string AllOff = "Todas las zonas están desactivadas.";
@@ -912,10 +1035,11 @@ namespace ClickPorColor.UI
                 ZoneArea zone = p.Zones[i];
                 if (zone.Off) continue;
                 if (!zone.Exists) return "Primero elige el sitio de la zona " + (i + 1) + ", o quítala.";
+                if (p.Background != null && !p.Background.SameProgram(zone.Window)) return NotInWindow(i);
                 if (zone.Colors.Count == 0) return "La zona " + (i + 1) + " no tiene ningún color. Elígela en la lista y añade el que activa el clic.";
                 if (p.Target != ClickTarget.FixedPoint) continue;
                 if (!zone.HasPoint) return "Falta marcar el punto de la zona " + (i + 1) + ": dónde hay que hacer clic cuando aparezca su color.";
-                if (PanicCorner.Contains(new Point(zone.PointX, zone.PointY), Engine.ScreenCorners()))
+                if (p.Background == null && PanicCorner.Contains(new Point(zone.PointX, zone.PointY), Engine.ScreenCorners()))
                     return "El punto de la zona " + (i + 1) + " está en la esquina superior izquierda, que sirve para la parada de emergencia. Marca otro.";
             }
             return null;
@@ -960,7 +1084,8 @@ namespace ClickPorColor.UI
                 case EngineState.Waiting:
                     color = Theme.Accent;
                     title = "Esperando el color";
-                    detail = p.Zones.All(z => z.Off) ? AllOff : "Se activará cuando aparezca en una zona.";
+                    detail = p.Zones.All(z => z.Off) ? AllOff : p.Background == null ? "Se activará cuando aparezca en una zona."
+                        : "Vigila la ventana elegida aunque otra la tape.";
                     break;
                 default:
                     color = Theme.Stopped;
@@ -1010,12 +1135,13 @@ namespace ClickPorColor.UI
         {
             while (_frames.Count < areas.Length) _frames.Add(new ZoneFrame(_frames.Count + 1));
             bool moving = _adjust == Adjust.Move;
+            IntPtr window = Current.Background == null ? IntPtr.Zero : _engine.Status.Window;
             for (int i = 0; i < _frames.Count; i++)
             {
                 bool off = i < Current.Zones.Count && Current.Zones[i].Off;
                 _frames[i].Surround(i < areas.Length ? areas[i] : Rectangle.Empty,
                     areas.Where((area, other) => other != i && !area.IsEmpty).ToArray(),
-                    off ? Theme.Off : moving ? Theme.Warning : i == clicking ? Theme.Clicking : Theme.Accent, moving);
+                    off ? Theme.Off : moving ? Theme.Warning : i == clicking ? Theme.Clicking : Theme.Accent, moving, window);
             }
         }
 

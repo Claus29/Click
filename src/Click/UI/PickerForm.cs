@@ -20,7 +20,7 @@ namespace ClickPorColor.UI
 
         private readonly PickMode _mode;
         private readonly int _zoneNumber;
-        private readonly Rectangle _desktop;
+        private readonly Rectangle _desktop, _allowed;
         private readonly Bitmap _screen;
         private readonly Bitmap? _dark;
         private readonly Font _font = new Font("Segoe UI", 10f, FontStyle.Bold);
@@ -31,7 +31,9 @@ namespace ClickPorColor.UI
         public Point PickedPoint { get; private set; }
         public int PickedColor { get; private set; }
 
-        public PickerForm(PickMode mode, int zoneNumber)
+        /// <param name="window">Imagen de la única ventana donde se puede elegir, o null para toda la pantalla.</param>
+        /// <param name="windowArea">Lo que ocupa esa ventana.</param>
+        public PickerForm(PickMode mode, int zoneNumber, Bitmap? window = null, Rectangle windowArea = default)
         {
             _mode = mode;
             _zoneNumber = zoneNumber;
@@ -40,12 +42,23 @@ namespace ClickPorColor.UI
             using (Graphics g = Graphics.FromImage(_screen))
                 g.CopyFromScreen(_desktop.Location, Point.Empty, _desktop.Size);
 
-            if (mode == PickMode.Zone)
+            _allowed = new Rectangle(Point.Empty, _desktop.Size);
+            if (window != null)
+            {
+                // Se enseña tal como la ve Click, aunque en la pantalla la tape otra.
+                windowArea.Offset(-_desktop.X, -_desktop.Y);
+                using (Graphics g = Graphics.FromImage(_screen)) g.DrawImageUnscaled(window, windowArea.Location);
+                _allowed.Intersect(windowArea);
+            }
+            if (mode == PickMode.Zone || window != null)
             {
                 _dark = new Bitmap(_screen);
                 using (Graphics g = Graphics.FromImage(_dark))
-                using (var shade = new SolidBrush(Color.FromArgb(130, 0, 0, 0)))
+                using (var shade = new SolidBrush(Color.FromArgb(window != null ? 190 : 130, 0, 0, 0)))
+                {
+                    if (window != null) g.ExcludeClip(_allowed);
                     g.FillRectangle(shade, 0, 0, _dark.Width, _dark.Height);
+                }
             }
 
             AutoScaleMode = AutoScaleMode.None;
@@ -118,8 +131,8 @@ namespace ClickPorColor.UI
 
         private void MoveCursor(Point p)
         {
-            p.X = Math.Max(0, Math.Min(_screen.Width - 1, p.X));
-            p.Y = Math.Max(0, Math.Min(_screen.Height - 1, p.Y));
+            p.X = Math.Max(_allowed.Left, Math.Min(_allowed.Right - 1, p.X));
+            p.Y = Math.Max(_allowed.Top, Math.Min(_allowed.Bottom - 1, p.Y));
             InvalidateDynamic();
             _cursor = p;
             InvalidateDynamic();

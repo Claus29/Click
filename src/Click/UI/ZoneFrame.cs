@@ -30,7 +30,6 @@ namespace ClickPorColor.UI
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
-            ShowInTaskbar = false;
             Opacity = 0.9;
             Text = "Click: zona " + number;
         }
@@ -44,6 +43,8 @@ namespace ClickPorColor.UI
                 CreateParams p = base.CreateParams;
                 // No con la propiedad TopMost: al mostrarse, WinForms le daría el foco y se lo quitaría al programa activo.
                 p.ExStyle |= Win32.WS_EX_TOPMOST | Win32.WS_EX_TRANSPARENT | Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE;
+                // No con ShowInTaskbar: WinForms le pondría una ventana dueña oculta, y no se podría dejar debajo de otras.
+                p.ExStyle &= ~Win32.WS_EX_APPWINDOW;
                 return p;
             }
         }
@@ -65,7 +66,8 @@ namespace ClickPorColor.UI
 
         /// <summary>Rodea la zona sin tapar las otras. Con una zona vacía, se esconde.</summary>
         /// <param name="moving">El usuario la está arrastrando: se mueve sin esconderse, para que no parpadee.</param>
-        public void Surround(Rectangle zone, Rectangle[] others, Color color, bool moving)
+        /// <param name="window">La ventana sobre la que se queda, o cero para verse por encima de todo.</param>
+        public void Surround(Rectangle zone, Rectangle[] others, Color color, bool moving, IntPtr window)
         {
             if (BackColor != color) BackColor = color;
             if (zone.IsEmpty)
@@ -93,8 +95,15 @@ namespace ClickPorColor.UI
                 _outer = outer;
                 _holes = holes;
             }
+            if (window != IntPtr.Zero) Overlay.JustAbove(this, window);
+            else Overlay.OnTop(this);
             bool appears = !Visible;
             if (appears) Show();
+            if (window != IntPtr.Zero)
+            {
+                if (appears) Overlay.JustAbove(this, window);
+                return;
+            }
 
             // Algunos programas (sobre todo juegos) se ponen por encima de todo al activarse, a veces un momento después.
             IntPtr active = Win32.GetForegroundWindow();

@@ -19,12 +19,18 @@ namespace ClickPorColor.Core
         public string Title = "";
         public int X;
         public int Y;
+        /// <summary>La ventana exacta, mientras siga abierta. Distingue dos con el mismo título. No se guarda.</summary>
+        [XmlIgnore] public IntPtr Handle;
 
         public WindowRef Copy() => (WindowRef)MemberwiseClone();
 
         /// <summary>Si las dos describen la misma ventana, aunque se guardaran en sitios distintos.</summary>
         public bool SameWindow(WindowRef? other) =>
-            other != null && Process == other.Process && ClassName == other.ClassName && Title == other.Title;
+            SameProgram(other) && Title == other!.Title && Handle == other.Handle;
+
+        /// <summary>Si son ventanas del mismo tipo y programa. El título no cuenta: en un navegador cambia con la página.</summary>
+        public bool SameProgram(WindowRef? other) =>
+            other != null && Process == other.Process && ClassName == other.ClassName;
     }
 
     /// <summary>Un recuadro vigilado, los colores que se buscan en él y el punto donde se pulsa cuando aparecen.</summary>
@@ -81,6 +87,8 @@ namespace ClickPorColor.Core
         /// <summary>Todas las que se quieran, por orden de prioridad: cada una manda sobre las siguientes.</summary>
         public List<ZoneArea> Zones = new List<ZoneArea>();
         public bool FollowWindow;
+        /// <summary>Ventana elegida: se lee y se pulsa dentro de ella sin usar el ratón, aunque otra la tape. null = toda la pantalla.</summary>
+        public WindowRef? Background;
 
         public ClickTarget Target = ClickTarget.FixedPoint;
         public ClickButton Button = ClickButton.Left;
@@ -117,6 +125,7 @@ namespace ClickPorColor.Core
             var copy = (Profile)MemberwiseClone();
             copy.Name = name;
             copy.Zones = Zones.Select(z => z.Copy()).ToList();
+            copy.Background = Background?.Copy();
             return copy;
         }
 
@@ -150,11 +159,21 @@ namespace ClickPorColor.Core
             Tolerance = MinPercent = -1;
         }
 
+        /// <summary>Elige la única ventana donde se trabaja, o null para usar toda la pantalla con el ratón.</summary>
+        public void WorkIn(WindowRef? window)
+        {
+            Background = window;
+            if (window == null) return;
+            FollowWindow = true;
+            if (Target == ClickTarget.Cursor) Target = ClickTarget.ZoneCenter; // el ratón no interviene
+        }
+
         /// <summary>Corrige valores imposibles (por ejemplo, de un archivo editado a mano).</summary>
         public void Normalize()
         {
             MigrateOldZones();
             foreach (ZoneArea zone in Zones) zone.Normalize();
+            WorkIn(Background);
             IntervalMs = Limits.Clamp(IntervalMs, Limits.MinInterval, Limits.MaxInterval);
             InitialDelayMs = Limits.Clamp(InitialDelayMs, 0, Limits.MaxInterval);
             StillMs = Limits.Clamp(StillMs, 0, Limits.MaxStill);

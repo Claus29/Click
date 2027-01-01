@@ -56,5 +56,25 @@ namespace ClickPorColor.Core
             Forget();
             return false;
         }
+
+        /// <summary>
+        /// Lo mismo cuando se pulsa en segundo plano: el clic no debería quitarle la ventana al usuario. Si aun así
+        /// pasa, se le devuelve en el momento.
+        /// </summary>
+        /// <param name="taken">El programa pulsado se ha puesto delante.</param>
+        public bool IsDueInBackground(bool taken, double nowMs)
+        {
+            if (Home == IntPtr.Zero) return false;
+            if (!taken)
+            {
+                _since = null;
+                if (nowMs - _lastClick >= QuietMs) Forget();
+                return false;
+            }
+            _since = _since ?? nowMs;
+            if (nowMs - _since.Value < GiveUpMs) return true;
+            Forget();
+            return false;
+        }
     }
 }

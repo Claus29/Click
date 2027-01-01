@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Text;
@@ -20,25 +21,75 @@ namespace ClickPorColor.Native
         public static bool IsOwnAt(Point p)
         {
             IntPtr hwnd = RootAt(p);
-            if (hwnd == IntPtr.Zero) return false;
-            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
-            return pid == OwnPid;
+            return hwnd != IntPtr.Zero && IsOwn(hwnd);
         }
+
+        public static bool IsOwn(IntPtr hwnd) => ProcessIdOf(hwnd) == OwnPid;
+
+        public static bool SameProcess(IntPtr a, IntPtr b) => a == b || ProcessIdOf(a) == ProcessIdOf(b);
+
+        private static uint ProcessIdOf(IntPtr hwnd)
+        {
+            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
+            return pid;
+        }
+
+        public static bool TryGetArea(IntPtr hwnd, out Rectangle area)
+        {
+            bool ok = Win32.GetWindowRect(hwnd, out Win32.RECT r);
+            area = ok ? Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom) : Rectangle.Empty;
+            return ok;
+        }
+
+        /// <summary>Por qué no se puede trabajar ahora en la ventana elegida, o null si se puede.</summary>
+        public static string? WhyNot(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero || !Win32.IsWindow(hwnd)) return "La ventana elegida está cerrada.";
+            if (Win32.IsIconic(hwnd)) return "La ventana elegida está minimizada: ábrela. Otra puede taparla.";
+            if (!Win32.IsWindowVisible(hwnd)) return "La ventana elegida está oculta.";
+            return Win32.IsHungAppWindow(hwnd) ? "La ventana elegida no responde." : null;
+        }
+
+        /// <summary>Las ventanas abiertas de otros programas, las últimas usadas primero.</summary>
+        public static List<WindowRef> Open()
+        {
+            var found = new List<WindowRef>();
+            Win32.EnumWindows((hwnd, _) =>
+            {
+                if (!Win32.IsWindowVisible(hwnd) || IsOwn(hwnd) || TitleOf(hwnd).Length == 0) return true;
+                if ((Win32.GetWindowLong(hwnd, Win32.GWL_EXSTYLE) & Win32.WS_EX_TOOLWINDOW) != 0 || IsCloaked(hwnd)) return true;
+                if (Describe(hwnd) is WindowRef window) found.Add(window);
+                return true;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        /// <summary>Windows deja «abiertas» ventanas que no se ven: de otros escritorios o de aplicaciones dormidas.</summary>
+        private static bool IsCloaked(IntPtr hwnd) =>
+            Win32.DwmGetWindowAttribute(hwnd, Win32.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
 
         /// <summary>Datos de la ventana que hay en un punto, o null si es el escritorio.</summary>
         public static WindowRef? Describe(Point p)
         {
             IntPtr hwnd = RootAt(p);
-            if (hwnd == IntPtr.Zero) return null;
+            WindowRef? window = hwnd == IntPtr.Zero ? null : Describe(hwnd);
+            if (window != null) window.Handle = IntPtr.Zero;
+            return window;
+        }
+
+        /// <summary>Datos de una ventana, o null si es el escritorio.</summary>
+        public static WindowRef? Describe(IntPtr hwnd)
+        {
             string cls = ClassOf(hwnd);
             if (cls == "Progman" || cls == "WorkerW" || cls == "#32769") return null;
             if (!Win32.GetWindowRect(hwnd, out Win32.RECT r)) return null;
-            return new WindowRef { Process = ProcessOf(hwnd), ClassName = cls, Title = TitleOf(hwnd), X = r.Left, Y = r.Top };
+            return new WindowRef { Process = ProcessOf(hwnd), ClassName = cls, Title = TitleOf(hwnd), X = r.Left, Y = r.Top, Handle = hwnd };
         }
 
         /// <summary>Busca la ventana guardada; si hay varias del mismo programa prefiere la del mismo título.</summary>
         public static IntPtr Find(WindowRef target)
         {
+            if (target.Handle != IntPtr.Zero && Win32.IsWindow(target.Handle) && ProcessOf(target.Handle) == target.Process) return target.Handle;
             IntPtr best = IntPtr.Zero;
             Win32.EnumWindows((hwnd, _) =>
             {
@@ -67,14 +118,11 @@ namespace ClickPorColor.Native
             finally { Win32.AttachThreadInput(self, other, false); }
         }
 
-        /// <summary>true si la ventana de ese punto es de administrador y este programa no: Windows descartaría los clics.</summary>
-        public static bool IsMorePrivilegedAt(Point p)
+        /// <summary>true si la ventana es de administrador y este programa no: Windows descartaría los clics.</summary>
+        public static bool IsMorePrivileged(IntPtr hwnd)
         {
-            if (IsElevated(Win32.GetCurrentProcess()) != false) return false;
-            IntPtr hwnd = RootAt(p);
-            if (hwnd == IntPtr.Zero) return false;
-            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
-            IntPtr process = Win32.OpenProcess(Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (hwnd == IntPtr.Zero || IsElevated(Win32.GetCurrentProcess()) != false) return false;
+            IntPtr process = Win32.OpenProcess(Win32.PROCESS_QUERY_LIMITED_INFORMATION, false, ProcessIdOf(hwnd));
             if (process == IntPtr.Zero) return false;
             try { return IsElevated(process) ?? true; } // null: ni siquiera deja mirar, señal de más privilegios
             finally { Win32.CloseHandle(process); }
@@ -110,10 +158,9 @@ namespace ClickPorColor.Native
 
         private static string ProcessOf(IntPtr hwnd)
         {
-            Win32.GetWindowThreadProcessId(hwnd, out uint pid);
             try
             {
-                using (Process p = Process.GetProcessById((int)pid)) return p.ProcessName;
+                using (Process p = Process.GetProcessById((int)ProcessIdOf(hwnd))) return p.ProcessName;
             }
             catch (Exception e) when (e is ArgumentException || e is InvalidOperationException)
             {
@@ -129,10 +176,9 @@ namespace ClickPorColor.Native
         private IntPtr _hwnd;
         private readonly Stopwatch _sinceSearch = new Stopwatch();
 
-        /// <summary>false si la ventana está cerrada o minimizada.</summary>
-        public bool TryGetOffset(WindowRef target, out Point offset)
+        /// <summary>La ventana, o cero si está cerrada.</summary>
+        public IntPtr Find(WindowRef target)
         {
-            offset = Point.Empty;
             // Buscarla es lento: no se repite porque cambien otros ajustes, y al arrastrar una zona cambian sin parar.
             if (!target.SameWindow(_target))
             {
@@ -143,13 +189,20 @@ namespace ClickPorColor.Native
             if (_hwnd == IntPtr.Zero || !Win32.IsWindow(_hwnd))
             {
                 // Recorrer todas las ventanas es caro: una vez por segundo como mucho.
-                if (_sinceSearch.IsRunning && _sinceSearch.ElapsedMilliseconds < 1000) return false;
+                if (_sinceSearch.IsRunning && _sinceSearch.ElapsedMilliseconds < 1000) return IntPtr.Zero;
                 _sinceSearch.Restart();
                 _hwnd = Windows.Find(target);
-                if (_hwnd == IntPtr.Zero) return false;
             }
-            if (!Win32.IsWindowVisible(_hwnd) || Win32.IsIconic(_hwnd) || !Win32.GetWindowRect(_hwnd, out Win32.RECT r)) return false;
-            offset = new Point(r.Left - target.X, r.Top - target.Y);
+            return _hwnd;
+        }
+
+        /// <summary>false si la ventana está cerrada o minimizada.</summary>
+        public bool TryGetOffset(WindowRef target, out Point offset)
+        {
+            offset = Point.Empty;
+            IntPtr hwnd = Find(target);
+            if (hwnd == IntPtr.Zero || !Win32.IsWindowVisible(hwnd) || Win32.IsIconic(hwnd) || !Windows.TryGetArea(hwnd, out Rectangle area)) return false;
+            offset = new Point(area.X - target.X, area.Y - target.Y);
             return true;
         }
     }

@@ -29,7 +29,6 @@ namespace ClickPorColor.UI
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
-            ShowInTaskbar = false;
             // Lo mínimo que no es 0 (1 de 255): con 0, los clics la atravesarían.
             Opacity = 0.005;
             Cursor = Cursors.SizeAll;
@@ -59,6 +58,8 @@ namespace ClickPorColor.UI
                 CreateParams p = base.CreateParams;
                 // No con la propiedad TopMost: al mostrarse, WinForms le daría el foco y se lo quitaría al programa activo.
                 p.ExStyle |= Win32.WS_EX_TOPMOST | Win32.WS_EX_LAYERED | Win32.WS_EX_TOOLWINDOW | Win32.WS_EX_NOACTIVATE;
+                // No con ShowInTaskbar: WinForms le pondría una ventana dueña oculta, y no se podría dejar debajo de otras.
+                p.ExStyle &= ~Win32.WS_EX_APPWINDOW;
                 return p;
             }
         }
@@ -71,7 +72,8 @@ namespace ClickPorColor.UI
         }
 
         /// <summary>Cubre la zona, su marco y su número. Con una zona vacía, se esconde.</summary>
-        public void Cover(Rectangle zone, Size numberSize)
+        /// <param name="window">La ventana sobre la que se queda, o cero para estar por encima de todo.</param>
+        public void Cover(Rectangle zone, Size numberSize, IntPtr window)
         {
             if (zone.IsEmpty)
             {
@@ -90,7 +92,11 @@ namespace ClickPorColor.UI
                 Bounds = outer;
                 _zone = zone;
             }
-            if (!Visible) Show();
+            if (window != IntPtr.Zero) Overlay.JustAbove(this, window);
+            else Overlay.OnTop(this);
+            if (Visible) return;
+            Show();
+            if (window != IntPtr.Zero) Overlay.JustAbove(this, window);
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
